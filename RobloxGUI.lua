@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.54
+--// Lucid Panel v6.0.57
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -566,7 +566,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -10, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.54",
+    Text                   = "LUCID PANEL  •  v6.0.57",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     Font                   = Enum.Font.GothamBold,
@@ -7533,6 +7533,41 @@ state.emoteModuleTabs.PresetsButton.MouseButton1Click:Connect(function() state.e
 currentSection=state.emoteModuleTabs.main
 sectionLabel("Marketplace Emote Browser", nextOrder())
 local EMOTE_FAVORITES_PATH="LucidPanel/emote_favorites.json"
+local function emoteFavoriteKey(id)
+    if type(id)=="number" and id>0 and id<math.huge and id%1==0 then
+        return string.format("%.0f",id)
+    end
+    local text=tostring(id):match("^%s*(.-)%s*$")
+    local digits=text:match("^(%d+)$") or text:lower():match("^rbxassetid://(%d+)$")
+        or text:lower():match("^https?://www%.roblox%.com/asset/?%?id=(%d+)$")
+    if digits then return (digits:gsub("^0+(%d)","%1")) end
+    local number=tonumber(text)
+    if number and number>0 and number<=9007199254740991 and number%1==0 then
+        return string.format("%.0f",number)
+    end
+    return text
+end
+local function mergeEmoteFavoriteRecords(destination,source)
+    local changed=false
+    for id,item in pairs(source) do
+        if type(item)=="table" then
+            local key=emoteFavoriteKey(item.id or id)
+            local existing=destination[key]
+            if not existing then
+                local copy=table.clone(item)
+                copy.id=key
+                destination[key]=copy
+                changed=true
+            else
+                local lastUsed=tonumber(item.lastUsed)
+                if lastUsed and lastUsed>(tonumber(existing.lastUsed) or 0) then
+                    existing.lastUsed=lastUsed; changed=true
+                end
+            end
+        end
+    end
+    return changed
+end
 local function saveGlobalEmoteFavorites()
     if not writefile then return false end
     pcall(function()
@@ -7552,7 +7587,7 @@ local function loadGlobalEmoteFavorites()
     local ok,decoded=pcall(function() return HttpService:JSONDecode(readfile(EMOTE_FAVORITES_PATH)) end)
     if ok and type(decoded)=="table" then
         if type(decoded.favorites)=="table" then
-            state.emoteFavorites=decoded.favorites
+            mergeEmoteFavoriteRecords(state.emoteFavorites,decoded.favorites)
             state.emoteAliases=type(decoded.aliases)=="table" and decoded.aliases or {}
             state.emoteHistory=type(decoded.history)=="table" and decoded.history or {}
             state.emotePlaylists=type(decoded.playlists)=="table" and decoded.playlists or {}
@@ -7568,19 +7603,13 @@ local function loadGlobalEmoteFavorites()
             state.emoteStatePresets=type(decoded.statePresets)=="table" and decoded.statePresets or {}
         else
             -- Version 1 stored the favorites table directly.
-            state.emoteFavorites=decoded
+            mergeEmoteFavoriteRecords(state.emoteFavorites,decoded)
         end
     end
 end
 local function mergeLegacyEmoteFavorites(legacyFavorites)
     if type(legacyFavorites)~="table" then return end
-    local changed=false
-    for id,info in pairs(legacyFavorites) do
-        if state.emoteFavorites[tostring(id)]==nil and type(info)=="table" then
-            state.emoteFavorites[tostring(id)]=info; changed=true
-        end
-    end
-    if changed then saveGlobalEmoteFavorites() end
+    if mergeEmoteFavoriteRecords(state.emoteFavorites,legacyFavorites) then saveGlobalEmoteFavorites() end
 end
 loadGlobalEmoteFavorites()
 state.initializeCustomKeyframeEngine=function()
@@ -7864,7 +7893,7 @@ do
     end)
     state.refreshPlayingEmoteFavorite=function()
         local item=currentPlayingItem()
-        local isFavorite=item and state.emoteFavorites[tostring(item.id)]~=nil
+        local isFavorite=item and state.emoteFavorites[emoteFavoriteKey(item.id)]~=nil
         favorite.Visible=item~=nil
         emoteStatus.Size=UDim2.new(1,item and -26 or 0,1,0)
         emoteStatus.TextTruncate=item and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None
@@ -8003,7 +8032,7 @@ local function playEmote(assetId,name,direction)
         emoteAnimation=animation; track=loaded; track:Play(0.15,1,emoteSpeed)
     end
     emoteTrack=track; currentEmoteName=name; state.normalEmoteDirection=direction
-    state.emoteCurrent={id=tonumber(assetId) or assetId,name=name}; state.emoteLast=state.emoteCurrent
+    state.emoteCurrent={id=assetId,name=name}; state.emoteLast=state.emoteCurrent
     track.Priority=Enum.AnimationPriority.Action4; track.Looped=state.emoteLoopMode~="Once"; track:AdjustSpeed(direction*emoteSpeed)
     if direction<0 then
         task.spawn(function()
@@ -8217,19 +8246,19 @@ create("UICorner",{CornerRadius=UDim.new(0,5),Parent=currentSyncFavorite})
 state.updateCurrentSyncEmote=function(id,name)
     state.currentSyncEmote=id and {id=id,name=tostring(name or ("Emote "..tostring(id)))} or nil
     currentSyncEmoteName.Text=state.currentSyncEmote and state.currentSyncEmote.name or "None"
-    local favorite=state.currentSyncEmote and state.emoteFavorites[tostring(state.currentSyncEmote.id)]~=nil
+    local favorite=state.currentSyncEmote and state.emoteFavorites[emoteFavoriteKey(state.currentSyncEmote.id)]~=nil
     currentSyncFavorite.Text=favorite and "★" or "☆"
     currentSyncFavorite.TextColor3=favorite and Color3.fromRGB(255,215,55) or Color3.fromRGB(155,145,175)
 end
 state.emoteFavoriteResultViews=setmetatable({},{__mode="k"})
 state.toggleAssetEmoteFavorite=function(id,name)
-    local key=tostring(id)
+    local key=emoteFavoriteKey(id)
     local isFavorite=state.emoteFavorites[key]==nil
-    state.emoteFavorites[key]=isFavorite and {id=id,name=name} or nil
+    state.emoteFavorites[key]=isFavorite and {id=key,name=name} or nil
     saveGlobalEmoteFavorites()
     state.refreshPlayingEmoteFavorite()
     local synced=state.currentSyncEmote
-    if synced and tostring(synced.id)==key then state.updateCurrentSyncEmote(synced.id,synced.name) end
+    if synced and emoteFavoriteKey(synced.id)==key then state.updateCurrentSyncEmote(synced.id,synced.name) end
     for star,view in pairs(state.emoteFavoriteResultViews) do
         if star.Parent and view.id==key then
             if view.isFavorites and not isFavorite then
@@ -8237,6 +8266,7 @@ state.toggleAssetEmoteFavorite=function(id,name)
             else
                 star.Text=isFavorite and "★" or "☆"
                 star.TextColor3=isFavorite and Color3.fromRGB(255,215,55) or Color3.fromRGB(155,145,175)
+                if view.refreshName then view.refreshName() end
             end
         end
     end
@@ -8362,12 +8392,15 @@ end
 local loadEmoteResults
 local function createEmoteResult(id,name,parent,isEquipped)
     local row=create("Frame",{Size=UDim2.new(1,-4,0,30),BackgroundTransparency=1,Parent=parent or emoteResults})
-    local unavailable=state.unavailableEmoteIds[tostring(id)]==true
-    local prefix=isEquipped and "E  " or ""
-    local unavailableText=prefix.."Unavailable — "..name
+    local key=tostring(id)
+    local favoriteKey=emoteFavoriteKey(id)
+    local unavailable=state.unavailableEmoteIds[key]==true
+    local function displayName()
+        local prefix=isEquipped and not state.emoteFavorites[favoriteKey] and "E  " or ""
+        return prefix..(unavailable and ("Unavailable — "..name) or (state.emoteAliases[key] or name))
+    end
     local button=create("TextButton",{Size=UDim2.new(1,-94,0,28),BackgroundColor3=Color3.fromRGB(45,40,62),
-        BorderSizePixel=0,Text=unavailable and unavailableText
-            or (prefix..(state.emoteAliases[tostring(id)] or name)),
+        BorderSizePixel=0,Text=displayName(),
         TextColor3=unavailable and Color3.fromRGB(220,120,135) or Color3.fromRGB(230,225,240),TextSize=11,
         Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
     create("UIPadding",{PaddingLeft=UDim.new(0,8),Parent=button})
@@ -8378,11 +8411,12 @@ local function createEmoteResult(id,name,parent,isEquipped)
     create("UICorner",{CornerRadius=UDim.new(0,5),Parent=reverse})
     local star=create("TextButton",{Size=UDim2.new(0,30,0,28),Position=UDim2.new(1,-30,0,0),
         BackgroundColor3=Color3.fromRGB(55,48,70),BorderSizePixel=0,
-        Text=state.emoteFavorites[tostring(id)] and "★" or "☆",
-        TextColor3=state.emoteFavorites[tostring(id)] and Color3.fromRGB(255,215,55) or Color3.fromRGB(155,145,175),
+        Text=state.emoteFavorites[favoriteKey] and "★" or "☆",
+        TextColor3=state.emoteFavorites[favoriteKey] and Color3.fromRGB(255,215,55) or Color3.fromRGB(155,145,175),
         TextSize=17,Font=Enum.Font.GothamBold,Parent=row})
     create("UICorner",{CornerRadius=UDim.new(0,5),Parent=star})
-    state.emoteFavoriteResultViews[star]={id=tostring(id),isFavorites=emoteView=="favorites" and row.Parent==emoteResults}
+    state.emoteFavoriteResultViews[star]={id=favoriteKey,isFavorites=emoteView=="favorites" and row.Parent==emoteResults,
+        refreshName=isEquipped and function() button.Text=displayName() end or nil}
     local context=create("TextButton",{Size=UDim2.new(0,26,0,28),Position=UDim2.new(1,-60,0,0),
         BackgroundColor3=Color3.fromRGB(40,36,52),BorderSizePixel=0,Text="...",
         TextColor3=Color3.fromRGB(210,200,230),TextSize=13,Font=Enum.Font.GothamBold,Parent=row})
@@ -8401,11 +8435,9 @@ local function createEmoteResult(id,name,parent,isEquipped)
     end
     state.emoteReverseViews[reverse]=refreshReverse; refreshReverse()
     button.MouseButton1Click:Connect(function()
-        if state.unavailableEmoteIds[tostring(id)] then
-            button.Text=unavailableText; button.TextColor3=Color3.fromRGB(220,120,135); return
-        end
-        if playEmote(id,name)==false then
-            button.Text=unavailableText; button.TextColor3=Color3.fromRGB(220,120,135)
+        if state.unavailableEmoteIds[key] or playEmote(id,name)==false then
+            unavailable=true
+            button.Text=displayName(); button.TextColor3=Color3.fromRGB(220,120,135)
         end
     end)
     reverse.MouseButton1Click:Connect(function() reverseNormalEmote(id,name) end)
@@ -9686,7 +9718,7 @@ state.initializeAdvancedEmotes=function(api)
     actionButton("Import Emote Library",function(button)
         local ok,data=pcall(function() return HttpService:JSONDecode(transferBox.Text) end)
         if not ok or type(data)~="table" then button.Text="Invalid JSON"; return end
-        if type(data.favorites)=="table" then for id,item in pairs(data.favorites) do state.emoteFavorites[id]=item end end
+        if type(data.favorites)=="table" then mergeEmoteFavoriteRecords(state.emoteFavorites,data.favorites) end
         if type(data.aliases)=="table" then for id,value in pairs(data.aliases) do state.emoteAliases[id]=value end end
         if type(data.playlists)=="table" then for name,list in pairs(data.playlists) do state.emotePlaylists[name]=list end end
         if type(data.speeds)=="table" then for id,value in pairs(data.speeds) do state.emoteSpeeds[id]=value end end
@@ -9698,7 +9730,7 @@ state.initializeAdvancedEmotes=function(api)
 
     state.emoteAdvancedOnPlayed=function(item,track)
         item.lastUsed=os.time()
-        local favorite=state.emoteFavorites[tostring(item.id)]; if favorite then favorite.lastUsed=item.lastUsed end
+        local favorite=state.emoteFavorites[emoteFavoriteKey(item.id)]; if favorite then favorite.lastUsed=item.lastUsed end
         for index=#state.emoteHistory,1,-1 do if tostring(state.emoteHistory[index].id)==tostring(item.id) then table.remove(state.emoteHistory,index) end end
         table.insert(state.emoteHistory,1,{id=item.id,name=item.name,lastUsed=item.lastUsed})
         while #state.emoteHistory>20 do table.remove(state.emoteHistory) end
@@ -13164,7 +13196,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.54 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.57 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -13799,6 +13831,7 @@ state.initializeCommandConsole=function()
         ra="reanim",fe="fogend",dx="dex",udx="undex",res="restore",ld="lgdir",gl="getlink",gml="getmobilelink",gls="getlinks",
         cf="camerafollow",ucf="unfixcamera",tgt="target",ut="untarget",rd="respawndelay",svp="saveprofile",ggi="getgameid",
         hs="hitsize",kc="killcount",kcc="killcount",diag="diagnostics",
+        jp="jumpheight",jh="jumpheight",ws="walkspeed",
         st="servertime",logs="chatlog",chatlogs="chatlog",noplayers="disableplayercollision",
     }
     local function buildCommandCatalog()
@@ -13857,6 +13890,8 @@ state.initializeCommandConsole=function()
             {command="!hide <player>",description="Hide one player's character and name for this session only"},
             {command="!unhide <player>",description="Restore a player hidden with !hide"},
             {command="!jumpheight <value>",description="Set and lock jump height"},
+            {command="!jp <num>",description="Set and lock jump height (0–100)"},
+            {command="!hh <num>",description="Set hip height (-100–200)"},
             {command="!lgdir <direction>",description="Set Go To/Loop Go To direction, including headsit and snowboard"},
             {command="!loopgoto <player>",description="Continuously follow a player"},
             {command="!migraine",description="Apply Migraine Comfort lighting"},
@@ -13886,6 +13921,7 @@ state.initializeCommandConsole=function()
             {command="!unloopgoto",description="Disable loop goto"},
             {command="!unfixcamera",description="Stop automatic camera aiming"},
             {command="!walkspeed <value>",description="Set and lock WalkSpeed"},
+            {command="!ws <num>",description="Set and lock WalkSpeed (0–500)"},
             {command="!waypoint delete <name>",description="Delete a named waypoint"},
             {command="!waypoint goto <name>",description="Teleport to a named waypoint"},
             {command="!waypoint list",description="List saved waypoints"},
@@ -14292,10 +14328,16 @@ state.initializeCommandConsole=function()
             return
         elseif command=="showwaypoints" or command=="waypointmarkers" then
             local setter=toggleRegistry["Show Waypoint Markers"]; setter(boolArgument(rest,activeFeatures["Show Waypoint Markers"])); finish(true,"Waypoint markers updated"); return
-        elseif command=="walkspeed" or command=="ws" then
-            local value=tonumber(rest); if value then state.walkspeedValue=math.clamp(value,0,500); wsBox.Text=tostring(state.walkspeedValue); wsSetLocked(true); finish(true,"WalkSpeed locked at "..state.walkspeedValue) else finish(false,"Use: !walkspeed <value>") end; return
-        elseif command=="jumpheight" or command=="jh" then
-            local value=tonumber(rest); if value then state.jumpHeightValue=math.clamp(value,0,100); jhBox.Text=tostring(state.jumpHeightValue); jhSetLocked(true); finish(true,"Jump height locked at "..state.jumpHeightValue) else finish(false,"Use: !jumpheight <value>") end; return
+        elseif command=="walkspeed" then
+            local value=tonumber(rest); if value then state.walkspeedValue=math.clamp(value,0,500); wsBox.Text=tostring(state.walkspeedValue); wsSetLocked(true); finish(true,"WalkSpeed locked at "..state.walkspeedValue) else finish(false,"Use: !ws <num> (0–500)") end; return
+        elseif command=="jumpheight" then
+            local value=tonumber(rest); if value then state.jumpHeightValue=math.clamp(value,0,100); jhBox.Text=tostring(state.jumpHeightValue); jhSetLocked(true); finish(true,"Jump height locked at "..state.jumpHeightValue) else finish(false,"Use: !jp <num> (0–100)") end; return
+        elseif command=="hh" then
+            local value=tonumber(rest)
+            if not value then finish(false,"Use: !hh <num> (-100–200)"); return end
+            setHipHeight(value)
+            finish(true,"Hip height set to "..hipBox.Text)
+            return
         elseif command=="fov" then
             local value=tonumber(rest); if value then state.fovValue=math.clamp(value,20,120); fovBox.Text=tostring(state.fovValue); toggleRegistry["Lock FOV"](true); finish(true,"FOV locked at "..state.fovValue) else finish(false,"Use: !fov <20-120>") end; return
         elseif command=="fogend" then
@@ -14332,7 +14374,7 @@ state.initializeCommandConsole=function()
         finish(false,"Unknown command: !"..command.." | use !help")
     end
     local chatAliases={commands=true,stopgoto=true,returnposition=true,reanimation=true,spectate=true,recover=true,
-        wp=true,waypointmarkers=true,ws=true,jh=true,fpscap=true,save=true,saveprofile=true}
+        wp=true,waypointmarkers=true,fpscap=true,save=true,saveprofile=true}
     for command in pairs(toggleCommandAliases) do chatAliases[command]=true end
     for command in pairs(actionCommandAliases) do chatAliases[command]=true end
     for command in pairs(shortCommandAliases) do chatAliases[command]=true end
@@ -14905,7 +14947,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.54] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.57] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.54] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.57] Loaded, but this executor does not expose queue_on_teleport")
 end
