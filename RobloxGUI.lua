@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.57
+--// Lucid Panel v6.0.60
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -566,7 +566,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -10, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.57",
+    Text                   = "LUCID PANEL  •  v6.0.60",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     Font                   = Enum.Font.GothamBold,
@@ -882,8 +882,7 @@ end
 for name,button in pairs(state.mainNavigation.buttons) do button.MouseButton1Click:Connect(function() state.mainNavigation.select(name) end) end
 state.mainNavigation.apply()
 
--- Bottom launcher inspired by compact executor docks. It stays available
--- while the large window is hidden and every icon opens a real Lucid module.
+-- The launcher has its own visibility controls, independent of the main panel.
 state.initializeLucidDock=function()
     state.themePalettes={
         Midnight={background=Color3.fromRGB(8,8,10),panel=Color3.fromRGB(15,15,19),surface=Color3.fromRGB(25,25,31),surface2=Color3.fromRGB(39,39,47),selection=Color3.fromRGB(52,52,62),stroke=Color3.fromRGB(58,58,68),scrollbar=Color3.fromRGB(70,70,82),icon=Color3.fromRGB(225,225,232),accent=Color3.fromRGB(88,88,102),text=Color3.fromRGB(240,240,245),muted=Color3.fromRGB(155,155,168)},
@@ -894,13 +893,59 @@ state.initializeLucidDock=function()
         Amber={background=Color3.fromRGB(26,17,5),panel=Color3.fromRGB(43,29,9),surface=Color3.fromRGB(63,43,14),surface2=Color3.fromRGB(87,60,20),accent=Color3.fromRGB(245,165,25),text=Color3.fromRGB(240,240,245),muted=Color3.fromRGB(165,165,175)},
     }
     state.themeColors={}; for name,palette in pairs(state.themePalettes) do state.themeColors[name]=palette.accent end
-    local dock=create("Frame",{Name="LucidBottomDock",Size=UDim2.new(0,game.PlaceId==136070094363960 and 606 or 566,0,42),
+    local dock=create("Frame",{Name="LucidBottomDock",Size=UDim2.new(0,game.PlaceId==136070094363960 and 646 or 606,0,42),
         AnchorPoint=Vector2.new(0.5,1),Position=UDim2.new(0.5,0,1,-10),
         BackgroundColor3=Color3.fromRGB(17,17,22),BackgroundTransparency=0.12,
         BorderSizePixel=0,Active=true,Draggable=true,ZIndex=150,Parent=screenGui})
     state.lucidDock=dock
     create("UICorner",{CornerRadius=UDim.new(0,11),Parent=dock})
     state.lucidDockStroke=create("UIStroke",{Color=Color3.fromRGB(145,90,235),Thickness=1.2,Transparency=0.35,Parent=dock})
+    local launcher=create("TextButton",{Name="LucidDockLauncher",Size=UDim2.fromOffset(36,36),
+        AnchorPoint=dock.AnchorPoint,Position=dock.Position,BackgroundColor3=dock.BackgroundColor3,
+        BorderSizePixel=0,Text="",Visible=false,ZIndex=150,Parent=screenGui})
+    create("UICorner",{CornerRadius=UDim.new(0,9),Parent=launcher})
+    local launcherStroke=create("UIStroke",{Thickness=1.2,Transparency=0.35,Parent=launcher})
+    local lens=create("Frame",{Size=UDim2.fromOffset(16,16),AnchorPoint=Vector2.new(0.5,0.5),
+        Position=UDim2.fromScale(0.5,0.5),BackgroundTransparency=1,Rotation=45,ZIndex=151,Parent=launcher})
+    create("UICorner",{CornerRadius=UDim.new(0,4),Parent=lens})
+    local lensStroke=create("UIStroke",{Thickness=1.5,Parent=lens})
+    local pupil=create("Frame",{Size=UDim2.fromOffset(7,7),Position=UDim2.fromScale(0.5,0.5),
+        AnchorPoint=Vector2.new(0.5,0.5),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,
+        ZIndex=152,Parent=lens})
+    create("UICorner",{CornerRadius=UDim.new(1,0),Parent=pupil})
+    local dockMode="expanded"
+    state.refreshLucidDockVisibility=function()
+        dock.Visible=dockMode=="expanded" and not state.photoModeEnabled
+        launcher.Visible=dockMode=="minimized" and not state.photoModeEnabled
+    end
+    state.setLucidDockMode=function(mode)
+        dockMode=mode
+        if mode~="expanded" and state.toggleCommandConsole then state.toggleCommandConsole(false) end
+        state.refreshLucidDockVisibility()
+    end
+    state.restoreHiddenLucidDock=function()
+        if dockMode~="hidden" or state.photoModeEnabled then return false end
+        state.setLucidDockMode("expanded")
+        return true
+    end
+    track(dock:GetPropertyChangedSignal("Position"):Connect(function() launcher.Position=dock.Position end))
+    launcher.Activated:Connect(function() state.setLucidDockMode("expanded") end)
+
+    local function dockControl(name,label,x,mode)
+        local button=create("TextButton",{Name=name,Size=UDim2.fromOffset(22,26),
+            Position=UDim2.new(1,x,0,8),BackgroundColor3=Color3.fromRGB(28,27,34),BorderSizePixel=0,
+            Text=label,TextColor3=Color3.fromRGB(225,225,232),TextSize=15,
+            Font=Enum.Font.GothamSemibold,ZIndex=151,Parent=dock})
+        create("UICorner",{CornerRadius=UDim.new(0,5),Parent=button})
+        button.Activated:Connect(function()
+            state.setLucidDockMode(mode)
+            if mode=="hidden" then
+                notifyLucid("Dock hidden","Press Right Alt to show the dock again",Color3.fromRGB(175,150,235))
+            end
+        end)
+    end
+    dockControl("MinimizeDock","−",-52,"minimized")
+    dockControl("HideDock","×",-27,"hidden")
     local dragHandle=create("TextButton",{Name="DockDragHandle",Size=UDim2.new(0,42,0,4),
         AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,0,0,0),
         BackgroundColor3=Color3.fromRGB(82,58,145),BackgroundTransparency=0.15,BorderSizePixel=0,
@@ -1086,6 +1131,10 @@ state.initializeLucidDock=function()
         state.accentTheme=name; state.accentColor=palette.accent; state.themeIconColor=palette.icon or palette.accent; state.currentThemePalette=palette
         for _,instance in ipairs(screenGui:GetDescendants()) do state.themeNewInstance(instance) end
         mainFrame.BackgroundColor3=palette.background; dock.BackgroundColor3=palette.background
+        launcher.BackgroundColor3=palette.background
+        launcherStroke.Color=palette.stroke or palette.accent
+        lensStroke.Color=state.themeIconColor
+        pupil.BackgroundColor3=palette.text
         mainStroke.Color=palette.stroke or palette.accent; state.lucidDockStroke.Color=palette.stroke or palette.accent
         if state.mainTitle then state.mainTitle.TextColor3=state.accentColor:Lerp(Color3.new(1,1,1),0.35) end
         if state.opacityFill then state.opacityFill.BackgroundColor3=state.accentColor end
@@ -1112,6 +1161,7 @@ state.initializeLucidDock=function()
         return string.format("#%02X%02X%02X",math.floor(color.R*255+0.5),math.floor(color.G*255+0.5),math.floor(color.B*255+0.5))
     end
     track(RunService.RenderStepped:Connect(function(dt)
+        if not dock.Visible then return end
         frames=frames+1; elapsed=elapsed+dt
         local refreshInterval=state.lowPerformanceMode and 1 or 0.25
         if elapsed<refreshInterval then return end
@@ -2465,20 +2515,14 @@ sectionLabel("Air Walk  (E up, Q down)", nextOrder())
 
 local _, fireAirWalk = createToggle("Enable Air Walk", nextOrder(), false, function(on)
     state.airWalkEnabled = on
-    if on and state.airWalkPlatformMode and state.noclipEnabled then
-        toggleRegistry["Noclip"](false)
-    end
     if state.airWalkPlatformApi then state.airWalkPlatformApi.reset() end
 end)
 createToggle("Use Air Walk Platform", nextOrder(), false, function(on)
     state.airWalkPlatformMode = on
-    if on and state.airWalkEnabled and state.noclipEnabled then
-        toggleRegistry["Noclip"](false)
-    end
     if state.airWalkPlatformApi then state.airWalkPlatformApi.reset() end
 end)
 create("TextLabel", {Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,
-    Text="Enable Air Walk, then choose Platform for a solid floor. E/Q changes height; Noclip must stay off.",
+    Text="Platform gives you a solid floor. With Noclip on, Air Walk holds your height above the visible platform. E/Q changes height.",
     TextColor3=Color3.fromRGB(165,180,195),TextSize=10,Font=Enum.Font.Gotham,
     TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,LayoutOrder=nextOrder(),Parent=currentSection})
 
@@ -5194,7 +5238,7 @@ do
         -- Do not put a collider into a vehicle, flight, ragdoll or anchored pose.
         -- Rebase at the current feet when ordinary movement resumes.
         local motionState = humanoid:GetState()
-        if state.noclipEnabled or state.flyEnabled or state.loopGotoEnabled or root.Anchored
+        if state.flyEnabled or state.loopGotoEnabled or root.Anchored
             or humanoid.Sit or humanoid.SeatPart or humanoid.PlatformStand
             or motionState == Enum.HumanoidStateType.Physics
             or motionState == Enum.HumanoidStateType.Ragdoll then
@@ -5212,14 +5256,21 @@ do
             -- Half the 0.5-stud thickness plus a small non-penetrating gap.
             airPlatformY = root.Position.Y - offset - 0.3
         end
+        if state.noclipEnabled and airPlatform.CanCollide then
+            airPlatform.CanCollide = false
+        end
         local direction = 0
         if not UserInputService:GetFocusedTextBox() then
             direction = (airEDown and 1 or 0) - (airQDown and 1 or 0)
         end
-        if direction ~= 0 then
-            local delta = direction * 10 * math.clamp(tonumber(dt) or 0, 0, 0.1)
-            airPlatformY = airPlatformY + delta
-            root.CFrame = root.CFrame + Vector3.new(0, delta, 0)
+        local delta = direction * 10 * math.clamp(tonumber(dt) or 0, 0, 0.1)
+        airPlatformY = airPlatformY + delta
+        if state.noclipEnabled or delta ~= 0 then
+            local verticalShift = delta
+            if state.noclipEnabled then
+                verticalShift = airPlatformY + offset + 0.3 - root.Position.Y
+            end
+            root.CFrame = root.CFrame + Vector3.new(0, verticalShift, 0)
             local velocity = root.AssemblyLinearVelocity
             root.AssemblyLinearVelocity = Vector3.new(velocity.X, 0, velocity.Z)
         end
@@ -5232,7 +5283,9 @@ do
         if position.X ~= root.Position.X or position.Y ~= airPlatformY or position.Z ~= root.Position.Z then
             airPlatform.CFrame = CFrame.new(root.Position.X, airPlatformY, root.Position.Z)
         end
-        if not airPlatform.CanCollide then airPlatform.CanCollide = true end
+        if not state.noclipEnabled and not airPlatform.CanCollide then
+            airPlatform.CanCollide = true
+        end
         boundRoot, lastPosition, lastFootOffset = root, root.Position, offset
     end
     addCleanup(api.reset)
@@ -6689,9 +6742,7 @@ do
             if notificationHost and notificationHost.Parent then
                 hiddenWindows[notificationHost]=notificationHost.Visible; notificationHost.Visible=false
             end
-            if state.lucidDock and state.lucidDock.Parent then
-                hiddenWindows[state.lucidDock]=state.lucidDock.Visible; state.lucidDock.Visible=false
-            end
+            state.refreshLucidDockVisibility()
             for _,item in ipairs(detachableWindows) do
                 if item.window and item.window.Parent then hiddenWindows[item.window]=item.window.Visible; item.window.Visible=false end
             end
@@ -6707,6 +6758,7 @@ do
             pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack,savedBackpackEnabled) end)
             for window,wasVisible in pairs(hiddenWindows) do if window and window.Parent then window.Visible=wasVisible end end
             table.clear(hiddenWindows)
+            state.refreshLucidDockVisibility()
             if photoStartedFreecam and state.freecamEnabled then setFreecam(false) end
             photoStartedFreecam=false; mainFrame.Visible=savedMainVisible
             notifyLucid("Photo Mode disabled","Backpack, ESP and Lucid windows restored",Color3.fromRGB(75,210,120))
@@ -7089,10 +7141,11 @@ actionButton("Save / Update Waypoint", function(button)
         task.delay(1, function() if button.Parent then button.Text="Save / Update Waypoint" end end) end
 end)
 actionButton("Go To Waypoint", function(button)
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    local point = waypoints[waypointBox.Text:match("^%s*(.-)%s*$")]
-    if root and point then root.CFrame = point; clearCharacterVelocity(LocalPlayer.Character)
-    else button.Text="Waypoint not found"; task.delay(1, function() if button.Parent then button.Text="Go To Waypoint" end end) end
+    local ok,message=state.waypointApi.go(waypointBox.Text)
+    if not ok then
+        button.Text=message
+        task.delay(1,function() if button.Parent then button.Text="Go To Waypoint" end end)
+    end
 end)
 local waypointDropdownRow = rowFrame(nextOrder(), 30)
 local waypointDropdownButton = create("TextButton", {
@@ -7118,6 +7171,9 @@ registerFavorite("Quick Waypoint List", function()
     setWaypointDropdownOpen(true)
 end, waypointDropdownRow, waypointDropdownButton)
 refreshWaypointDropdown=function()
+    if state.waypointApi and state.waypointApi.refreshTeleportWindow then
+        state.waypointApi.refreshTeleportWindow()
+    end
     for _,marker in pairs(waypointMarkers) do marker:Destroy() end
     table.clear(waypointMarkers)
     for _, child in ipairs(waypointDropdown:GetChildren()) do
@@ -7145,16 +7201,7 @@ refreshWaypointDropdown=function()
             BackgroundColor3=Color3.fromRGB(85,45,55),BorderSizePixel=0,Text="X",TextColor3=Color3.fromRGB(255,225,230),
             TextSize=11,Font=Enum.Font.GothamBold,Parent=entry})
         create("UICorner",{CornerRadius=UDim.new(0,5),Parent=remove})
-        go.MouseButton1Click:Connect(function()
-            local root=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            local point=waypoints[name]
-            if root and point then
-                lastSelectedWaypoint=name
-                waypointBox.Text=name
-                root.CFrame=point
-                clearCharacterVelocity(LocalPlayer.Character)
-            end
-        end)
+        go.Activated:Connect(function() state.waypointApi.go(name) end)
         remove.MouseButton1Click:Connect(function() waypoints[name]=nil; refreshWaypointDropdown() end)
         if waypointMarkersEnabled then
             local marker=Instance.new("Part"); marker.Name="LucidWaypoint_"..name; marker.Anchored=true
@@ -7193,30 +7240,120 @@ actionButton("Delete Waypoint", function(button)
     refreshWaypointDropdown()
     button.Text="Deleted"; task.delay(1, function() if button.Parent then button.Text="Delete Waypoint" end end)
 end)
-state.waypointApi={
-    save=function(name)
-        name=tostring(name or ""):match("^%s*(.-)%s*$")
-        local root=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if not root or name=="" then return false,"Character or name unavailable" end
-        waypoints[name]=root.CFrame; waypointBox.Text=name; refreshWaypointDropdown(); return true,"Saved waypoint "..name
-    end,
-    go=function(name)
-        name=tostring(name or ""):match("^%s*(.-)%s*$")
-        local root=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        local point=waypoints[name]
-        if not root or not point then return false,"Waypoint not found: "..name end
-        root.CFrame=point; clearCharacterVelocity(LocalPlayer.Character); waypointBox.Text=name; return true,"Teleported to "..name
-    end,
-    delete=function(name)
-        name=tostring(name or ""):match("^%s*(.-)%s*$")
-        if not waypoints[name] then return false,"Waypoint not found: "..name end
-        waypoints[name]=nil; refreshWaypointDropdown(); return true,"Deleted waypoint "..name
-    end,
-    list=function()
-        local names={}; for name in pairs(waypoints) do table.insert(names,name) end
-        sortWaypointNames(names); return names
-    end,
-}
+do
+    local returnRoot,returnCFrame
+    state.waypointApi={
+        save=function(name)
+            name=tostring(name or ""):match("^%s*(.-)%s*$")
+            local root=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if not root or name=="" then return false,"Character or name unavailable" end
+            waypoints[name]=root.CFrame; waypointBox.Text=name; refreshWaypointDropdown(); return true,"Saved waypoint "..name
+        end,
+        go=function(name)
+            name=tostring(name or ""):match("^%s*(.-)%s*$")
+            local root=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            local point=waypoints[name]
+            if not root or not point then return false,"Waypoint not found: "..name end
+            local origin=root.CFrame
+            root.CFrame=point
+            returnRoot,returnCFrame=root,origin
+            clearCharacterVelocity(LocalPlayer.Character)
+            lastSelectedWaypoint=name; waypointBox.Text=name
+            return true,"Teleported to "..name
+        end,
+        back=function()
+            local character=LocalPlayer.Character
+            local root=character and character:FindFirstChild("HumanoidRootPart")
+            if not root or root~=returnRoot or not returnCFrame then
+                return false,"Teleport to a waypoint first"
+            end
+            root.CFrame=returnCFrame
+            returnRoot,returnCFrame=nil,nil
+            clearCharacterVelocity(character)
+            return true,"Returned to your previous position"
+        end,
+        delete=function(name)
+            name=tostring(name or ""):match("^%s*(.-)%s*$")
+            if not waypoints[name] then return false,"Waypoint not found: "..name end
+            waypoints[name]=nil; refreshWaypointDropdown(); return true,"Deleted waypoint "..name
+        end,
+        list=function()
+            local names={}; for name in pairs(waypoints) do table.insert(names,name) end
+            sortWaypointNames(names); return names
+        end,
+    }
+    track(LocalPlayer.CharacterRemoving:Connect(function() returnRoot,returnCFrame=nil,nil end))
+
+    local window=create("Frame",{Name="LucidWaypointWindow",Size=UDim2.fromOffset(220,184),
+        Position=UDim2.new(0.5,-110,0.5,-92),BackgroundColor3=Color3.fromRGB(24,22,34),
+        BorderSizePixel=0,Active=true,Draggable=true,Visible=false,Parent=screenGui})
+    create("UICorner",{CornerRadius=UDim.new(0,8),Parent=window})
+    create("TextLabel",{Size=UDim2.new(1,-44,0,30),Position=UDim2.fromOffset(9,0),
+        BackgroundTransparency=1,Text="Waypoint Teleport",TextColor3=Color3.fromRGB(225,215,240),
+        TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,Parent=window})
+    local close=create("TextButton",{Size=UDim2.fromOffset(24,24),Position=UDim2.new(1,-28,0,3),
+        BorderSizePixel=0,BackgroundColor3=Color3.fromRGB(85,45,55),Text="×",
+        TextColor3=Color3.new(1,1,1),TextSize=14,Parent=window})
+    create("UICorner",{CornerRadius=UDim.new(0,5),Parent=close})
+    local search=styledBox(window,{Size=UDim2.new(1,-66,0,26),Position=UDim2.fromOffset(8,30),
+        Text="",PlaceholderText="Search waypoints",ClearTextOnFocus=false})
+    local back=create("TextButton",{Size=UDim2.fromOffset(46,26),Position=UDim2.new(1,-54,0,30),
+        BackgroundColor3=Color3.fromRGB(54,46,76),BorderSizePixel=0,Text="Back",
+        TextColor3=Color3.fromRGB(225,220,235),TextSize=11,Font=Enum.Font.GothamSemibold,Parent=window})
+    create("UICorner",{CornerRadius=UDim.new(0,5),Parent=back})
+    back.Activated:Connect(function()
+        local ok,message=state.waypointApi.back()
+        if not ok then notifyLucid("Waypoint Teleport",message,Color3.fromRGB(230,90,105)) end
+    end)
+    local list=create("ScrollingFrame",{Size=UDim2.new(1,-16,1,-68),Position=UDim2.fromOffset(8,60),
+        BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
+        CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,Parent=window})
+    create("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4),Parent=list})
+
+    local function refresh()
+        for _,child in ipairs(list:GetChildren()) do
+            if child:IsA("GuiObject") then child:Destroy() end
+        end
+        local names=state.waypointApi.list()
+        local query=search.Text:match("^%s*(.-)%s*$"):lower()
+        local shown=0
+        for index,name in ipairs(names) do
+            if not name:lower():find(query,1,true) then continue end
+            shown+=1
+            local button=create("TextButton",{Size=UDim2.new(1,-5,0,26),
+                BackgroundColor3=Color3.fromRGB(44,39,60),BorderSizePixel=0,
+                Text=name,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=Color3.fromRGB(225,220,235),
+                TextSize=11,Font=Enum.Font.Gotham,LayoutOrder=index,Parent=list})
+            create("UICorner",{CornerRadius=UDim.new(0,5),Parent=button})
+            button.Activated:Connect(function()
+                local ok,message=state.waypointApi.go(name)
+                if not ok then notifyLucid("Waypoint Teleport",message,Color3.fromRGB(230,90,105)) end
+            end)
+        end
+        if shown==0 then
+            create("TextLabel",{Size=UDim2.new(1,-5,0,26),BackgroundTransparency=1,
+                Text=#names==0 and "No saved waypoints" or "No matching waypoints",
+                TextColor3=Color3.fromRGB(175,160,190),TextSize=11,Font=Enum.Font.Gotham,Parent=list})
+        end
+    end
+    local opened=false
+    local function setOpen(value)
+        opened=value
+        window.Visible=value and not state.photoModeEnabled
+        if value then refresh() else search:ReleaseFocus() end
+    end
+    state.waypointApi.refreshTeleportWindow=function()
+        if opened then refresh() end
+    end
+    search:GetPropertyChangedSignal("Text"):Connect(function()
+        list.CanvasPosition=Vector2.zero
+        if opened then refresh() end
+    end)
+    actionButton("Waypoint Teleport Window",function() setOpen(not opened) end)
+    close.Activated:Connect(function() setOpen(false) end)
+    registerDetachableWindow(window,function() return true end,function() return opened end,function() end,setOpen)
+    addCleanup(function() window:Destroy() end)
+end
 
 -- Lighting presets remain fully editable through the existing lighting values.
 useCategory("Lighting")
@@ -9898,7 +10035,7 @@ local function refreshProfileList()
         if ok and type(files)=="table" then
             for _,path in ipairs(files) do
                 local normalized=tostring(path):gsub("\\","/")
-                local name=normalized:match("/profile_([%w_%-]+)%.json$") or normalized:match("^profile_([%w_%-]+)%.json$")
+                local name=normalized:match("/profile_([%w_ %-]+)%.json$") or normalized:match("^profile_([%w_ %-]+)%.json$")
                 if name and not name:match("_backup$") then table.insert(names,name) end
             end
         end
@@ -9928,7 +10065,7 @@ profileListButton.MouseButton1Click:Connect(function()
     if profileListOpen then refreshProfileList() end
 end)
 local function getProfilePath(profileOverride)
-    local safeName=tostring(profileOverride or profileNameBox.Text):gsub("[^%w_%-]","")
+    local safeName=tostring(profileOverride or profileNameBox.Text):gsub("[^%w_ %-]",""):match("^ *(.-) *$")
     if safeName=="" then safeName="default" end
     if not profileOverride then profileNameBox.Text=safeName end
     return "LucidPanel/profile_"..safeName..".json",safeName
@@ -10272,16 +10409,12 @@ local function refreshAutoProfileStatus()
     autoProfileStatus.Text="Auto profile: "..tostring(assigned or data.fallback or "none")..(assigned and " (this game)" or (data.fallback and " (fallback)" or ""))
 end
 actionButton("Auto-load Selected Profile for This Game",function(button)
-    local selected=profileNameBox.Text:gsub("[^%w_%-]","")
-    if selected=="" then selected="default" end
-    profileNameBox.Text=selected
+    local _,selected=getProfilePath()
     local data=readAutoProfiles(); data.byPlace[tostring(game.PlaceId)]=selected
     local ok=writeAutoProfiles(data); refreshAutoProfileStatus(); button.Text=ok and "Game auto profile assigned" or "Assignment failed"
 end)
 actionButton("Set Selected as Global Fallback",function(button)
-    local selected=profileNameBox.Text:gsub("[^%w_%-]","")
-    if selected=="" then selected="default" end
-    profileNameBox.Text=selected
+    local _,selected=getProfilePath()
     local data=readAutoProfiles(); data.fallback=selected
     local ok=writeAutoProfiles(data); refreshAutoProfileStatus(); button.Text=ok and "Global fallback assigned" or "Assignment failed"
 end)
@@ -10324,6 +10457,7 @@ actionButton("Delete Selected Profile",function(button)
 end,Color3.fromRGB(90,48,60))
 
 sectionLabel("Window & Performance Manager",nextOrder())
+actionButton("Show Lucid Dock",function() state.setLucidDockMode("expanded") end)
 createToggle("Low Performance Mode",nextOrder(),false,function(on)
     state.lowPerformanceMode=on
     notifyLucid("Performance mode",on and "Reduced update frequency enabled" or "Normal update frequency restored",
@@ -13196,7 +13330,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.57 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.60 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -14445,8 +14579,11 @@ state.initializeCommandConsole=function()
         runCommand(text)
     end)
     state.toggleCommandConsole=function(force)
-        console.Visible=force==nil and not console.Visible or force==true
-        if console.Visible then state.lucidDock.Visible=true; task.defer(function() input:CaptureFocus() end)
+        local open=force==nil and not console.Visible or force==true
+        console.Visible=open and not state.photoModeEnabled
+        if console.Visible then
+            state.setLucidDockMode("expanded")
+            task.defer(function() if console.Visible then input:CaptureFocus() end end)
         else browser.Visible=false; input:ReleaseFocus(); browserSearch:ReleaseFocus() end
         if state.refreshLucidDock then state.refreshLucidDock() end
     end
@@ -14900,6 +15037,7 @@ end)
 -- ════════════════════════════════════════════════════════════
 track(UserInputService.InputBegan:Connect(function(input, processed)
     if not processed and input.KeyCode == Enum.KeyCode.RightAlt then
+        if state.restoreHiddenLucidDock() then return end
         mainFrame.Visible = not mainFrame.Visible
         for _,detachable in ipairs(detachableWindows) do
             if detachable.window and detachable.window.Parent and detachable.isDetached() then
@@ -14947,7 +15085,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.57] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.60] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.57] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.60] Loaded, but this executor does not expose queue_on_teleport")
 end
