@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.60
+--// Lucid Panel v6.0.63
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -566,7 +566,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -10, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.60",
+    Text                   = "LUCID PANEL  •  v6.0.63",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     Font                   = Enum.Font.GothamBold,
@@ -902,7 +902,7 @@ state.initializeLucidDock=function()
     state.lucidDockStroke=create("UIStroke",{Color=Color3.fromRGB(145,90,235),Thickness=1.2,Transparency=0.35,Parent=dock})
     local launcher=create("TextButton",{Name="LucidDockLauncher",Size=UDim2.fromOffset(36,36),
         AnchorPoint=dock.AnchorPoint,Position=dock.Position,BackgroundColor3=dock.BackgroundColor3,
-        BorderSizePixel=0,Text="",Visible=false,ZIndex=150,Parent=screenGui})
+        BorderSizePixel=0,Text="",Active=true,Visible=false,ZIndex=150,Parent=screenGui})
     create("UICorner",{CornerRadius=UDim.new(0,9),Parent=launcher})
     local launcherStroke=create("UIStroke",{Thickness=1.2,Transparency=0.35,Parent=launcher})
     local lens=create("Frame",{Size=UDim2.fromOffset(16,16),AnchorPoint=Vector2.new(0.5,0.5),
@@ -928,8 +928,52 @@ state.initializeLucidDock=function()
         state.setLucidDockMode("expanded")
         return true
     end
-    track(dock:GetPropertyChangedSignal("Position"):Connect(function() launcher.Position=dock.Position end))
-    launcher.Activated:Connect(function() state.setLucidDockMode("expanded") end)
+    do
+        local mouseButton=Enum.UserInputType.MouseButton1
+        local touch=Enum.UserInputType.Touch
+        local pointer,pointerStart,launcherStart
+        local dragged=false
+        local independentlyPositioned=false
+
+        track(dock:GetPropertyChangedSignal("Position"):Connect(function()
+            if not independentlyPositioned then launcher.Position=dock.Position end
+        end))
+        launcher.InputBegan:Connect(function(input)
+            if pointer or (input.UserInputType~=mouseButton and input.UserInputType~=touch) then return end
+            pointer,pointerStart,launcherStart=input,input.Position,launcher.Position
+            dragged=false
+        end)
+        track(UserInputService.InputChanged:Connect(function(input)
+            if not pointer or not launcher.Visible then return end
+            local mouseMove=pointer.UserInputType==mouseButton and input.UserInputType==Enum.UserInputType.MouseMovement
+            local touchMove=pointer.UserInputType==touch and input==pointer
+            if not mouseMove and not touchMove then return end
+
+            local delta=input.Position-pointerStart
+            if not dragged and delta.Magnitude<5 then return end
+            dragged=true
+            independentlyPositioned=true
+
+            local area=screenGui.AbsoluteSize
+            local size=launcher.AbsoluteSize
+            local anchor=launcher.AnchorPoint
+            local x=launcherStart.X.Scale*area.X+launcherStart.X.Offset+delta.X
+            local y=launcherStart.Y.Scale*area.Y+launcherStart.Y.Offset+delta.Y
+            local minX,minY=size.X*anchor.X,size.Y*anchor.Y
+            local maxX=math.max(minX,area.X-size.X*(1-anchor.X))
+            local maxY=math.max(minY,area.Y-size.Y*(1-anchor.Y))
+            launcher.Position=UDim2.fromOffset(math.clamp(x,minX,maxX),math.clamp(y,minY,maxY))
+        end))
+        track(UserInputService.InputEnded:Connect(function(input)
+            if input==pointer then pointer=nil end
+        end))
+        track(UserInputService.WindowFocusReleased:Connect(function() pointer=nil end))
+        launcher.Activated:Connect(function(input)
+            local kind=input.UserInputType
+            if dragged and (kind==mouseButton or kind==touch) then return end
+            state.setLucidDockMode("expanded")
+        end)
+    end
 
     local function dockControl(name,label,x,mode)
         local button=create("TextButton",{Name=name,Size=UDim2.fromOffset(22,26),
@@ -10027,6 +10071,8 @@ local profileList=create("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.Aut
     BackgroundTransparency=1,Visible=false,LayoutOrder=nextOrder(),Parent=currentSection})
 create("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4),Parent=profileList})
 local loadNamedProfile
+local requestProfileDeletion
+local profileDeleteColor=Color3.fromRGB(157,75,86)
 local function refreshProfileList()
     for _,child in ipairs(profileList:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
     local names={}
@@ -10047,15 +10093,22 @@ local function refreshProfileList()
             TextColor3=Color3.fromRGB(145,135,160),TextSize=10,Font=Enum.Font.Gotham,Parent=profileList})
     else
         for index,name in ipairs(names) do
-            local entry=create("TextButton",{Size=UDim2.new(1,0,0,26),BackgroundColor3=Color3.fromRGB(44,39,60),
-                BorderSizePixel=0,Text=name,TextColor3=Color3.fromRGB(225,220,235),TextSize=11,
-                Font=Enum.Font.Gotham,LayoutOrder=index,Parent=profileList})
+            local row=create("Frame",{Size=UDim2.new(1,0,0,26),BackgroundTransparency=1,
+                LayoutOrder=index,Parent=profileList})
+            local entry=create("TextButton",{Size=UDim2.new(1,-32,1,0),BackgroundColor3=Color3.fromRGB(44,39,60),
+                BorderSizePixel=0,Text=name,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=Color3.fromRGB(225,220,235),
+                TextSize=11,Font=Enum.Font.Gotham,Parent=row})
             create("UICorner",{CornerRadius=UDim.new(0,5),Parent=entry})
             entry.MouseButton1Click:Connect(function()
                 profileNameBox.Text=name; profileListOpen=false; profileList.Visible=false
                 profileListButton.Text=">  Saved Profiles: "..name
                 if loadNamedProfile then task.defer(function() loadNamedProfile(entry) end) end
             end)
+            local remove=create("TextButton",{Name="DeleteProfile",Size=UDim2.fromOffset(28,26),Position=UDim2.new(1,-28,0,0),
+                BorderSizePixel=0,BackgroundColor3=profileDeleteColor,Text="X",TextColor3=Color3.fromRGB(255,225,230),
+                TextSize=12,Font=Enum.Font.GothamBold,Parent=row})
+            create("UICorner",{CornerRadius=UDim.new(0,5),Parent=remove})
+            remove.Activated:Connect(function() requestProfileDeletion(name,remove) end)
         end
     end
 end
@@ -10448,13 +10501,52 @@ actionButton("Import Profile from Text Box",function(button)
     local wrote=pcall(writefile,path,text)
     if wrote then profileNameBox.Text="imported"; button.Text="Imported; press Load" else button.Text="Import failed" end
 end)
-actionButton("Delete Selected Profile",function(button)
-    local path=getProfilePath()
-    if delfile and (not isfile or isfile(path)) then
-        local ok=pcall(delfile,path); button.Text=ok and "Profile deleted" or "Delete failed"
+do
+    local label="Delete Selected Profile"
+    local pending
+    local deleteButton=actionButton(label,function() requestProfileDeletion(profileNameBox.Text) end,Color3.fromRGB(90,48,60))
+    local function clearConfirmation()
+        local rowButton=pending and pending.rowButton
+        if rowButton and rowButton.Parent then rowButton.BackgroundColor3=profileDeleteColor end
+        pending=nil
+    end
+    requestProfileDeletion=function(name,rowButton)
+        -- List names are parsed from the actual filenames in the profile folder.
+        local path=rowButton and ("LucidPanel/profile_"..name..".json") or getProfilePath(name)
+        if not delfile or (isfile and not isfile(path)) then
+            clearConfirmation()
+            deleteButton.Text="Delete API/file unavailable"
+            if rowButton then notifyLucid("Profile not deleted",deleteButton.Text,Color3.fromRGB(230,90,105)) end
+            return
+        end
+        if not pending or pending.path~=path or pending.name~=name or pending.rowButton~=rowButton then
+            clearConfirmation()
+            local request={path=path,name=name,rowButton=rowButton}
+            pending=request
+            deleteButton.Text="Are you sure?"
+            if rowButton then
+                rowButton.BackgroundColor3=Color3.fromRGB(218,49,71)
+                notifyLucid("Are you sure?","Click the same X again to delete "..name,Color3.fromRGB(230,175,70))
+            end
+            task.delay(8,function()
+                if pending~=request then return end
+                clearConfirmation()
+                if deleteButton.Parent then deleteButton.Text=label end
+            end)
+            return
+        end
+
+        clearConfirmation()
+        local ok=pcall(delfile,path)
+        deleteButton.Text=ok and "Profile deleted" or "Delete failed"
+        if rowButton and not ok then notifyLucid("Profile not deleted",name,Color3.fromRGB(230,90,105)) end
         if ok then refreshProfileList() end
-    else button.Text="Delete API/file unavailable" end
-end,Color3.fromRGB(90,48,60))
+    end
+    track(profileNameBox:GetPropertyChangedSignal("Text"):Connect(function()
+        clearConfirmation()
+        deleteButton.Text=label
+    end))
+end
 
 sectionLabel("Window & Performance Manager",nextOrder())
 actionButton("Show Lucid Dock",function() state.setLucidDockMode("expanded") end)
@@ -13330,7 +13422,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.60 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.63 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15085,7 +15177,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.60] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.63] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.60] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.63] Loaded, but this executor does not expose queue_on_teleport")
 end
