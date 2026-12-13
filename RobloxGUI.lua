@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.63
+--// Lucid Panel v6.0.64
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -566,7 +566,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -10, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.63",
+    Text                   = "LUCID PANEL  •  v6.0.64",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     Font                   = Enum.Font.GothamBold,
@@ -1252,6 +1252,7 @@ collapseBtn.MouseButton1Click:Connect(function()
 end)
 local function cleanSearchLabel(item)
     if not (item:IsA("TextButton") or item:IsA("TextBox") or item:IsA("TextLabel")) then return nil end
+    if item.Name=="LucidFavoriteCaption" then return nil end
     local label=item.Text
     if item:IsA("TextBox") and (not label or label=="") then label=item.PlaceholderText end
     label=tostring(label or ""):gsub("<.->",""):gsub("%s+"," "):match("^%s*(.-)%s*$")
@@ -1508,7 +1509,7 @@ local registerFavorite = (function()
     end)
     registerDetachableWindow(dock,function() return pinned end,function() return detached end,setPinned,setDetached)
 
-    return function(label, trigger, sourceRow, sourceControl, displayedLabel)
+    return function(label, trigger, source)
         local starred=false
         local favoriteEntry=nil
         local favoriteCheck=nil
@@ -1516,31 +1517,42 @@ local registerFavorite = (function()
             if favoriteCheck then favoriteCheck.Visible=enabled==true end
         end
         favoriteStatusRegistry[label]=refreshFavoriteCheck
-        local starParent=sourceControl or sourceRow
+        local starWidth,starGap=24,3
+        local isButton=source:IsA("TextButton")
+        local starParent=isButton and source or source.Parent
+        local caption=source
+        local captionLeft=0
+        if isButton then
+            -- Keep the button's Text available to callers and reserve a separate
+            -- area for its visible caption so changing text cannot cover the star.
+            captionLeft=5
+            caption=create("TextLabel",{
+                Name="LucidFavoriteCaption",Size=UDim2.new(1,-(captionLeft*2+starWidth+starGap),1,0),
+                Position=UDim2.fromOffset(captionLeft,0),BackgroundTransparency=1,
+                Text=source.Text,TextSize=source.TextSize,TextColor3=source.TextColor3,FontFace=source.FontFace,
+                TextTruncate=Enum.TextTruncate.AtEnd,ZIndex=source.ZIndex+1,Parent=source,
+            })
+            source.TextTransparency=1
+            source.TextStrokeTransparency=1
+            for _,property in ipairs({"Text","TextSize","TextColor3","FontFace"}) do
+                track(source:GetPropertyChangedSignal(property):Connect(function() caption[property]=source[property] end))
+            end
+        end
         local star=create("TextButton", {
-            Size=UDim2.new(0,24,0,24), Position=UDim2.new(0,0,0.5,-12),
+            Size=UDim2.new(0,starWidth,0,24), Position=UDim2.new(0,0,0.5,-12),
             BackgroundTransparency=1, BorderSizePixel=0, Text="☆",
             TextColor3=Color3.fromRGB(145,135,165), TextSize=18,
             Font=Enum.Font.GothamBold, ZIndex=8, Parent=starParent,
         })
         local function refreshStarPosition()
-            local measuredText=displayedLabel or (sourceControl and sourceControl.Text) or label
-            local measuredWidth=#measuredText*6.3
-            pcall(function()
-                measuredWidth=game:GetService("TextService"):GetTextSize(measuredText,12,Enum.Font.GothamSemibold,Vector2.new(1000,24)).X
-            end)
-            if sourceControl then
-                star.Position=UDim2.new(0.5,measuredWidth/2+2,0.5,-12)
-            elseif sourceRow:GetAttribute("LucidFavoriteStarRight") then
-                star.Position=UDim2.new(1,-82,0.5,-12)
-            else
-                local starX=sourceRow:GetAttribute("LucidFavoriteStarX")
-                if type(starX)~="number" then starX=math.min(190,8+measuredWidth) end
-                star.Position=UDim2.new(0,starX,0.5,-12)
-            end
+            local slotWidth=caption.AbsoluteSize.X
+            local textWidth=math.min(slotWidth,caption.TextBounds.X)
+            local textEnd=isButton and (slotWidth+textWidth)*0.5 or textWidth
+            star.Position=UDim2.new(0,captionLeft+math.ceil(textEnd)+starGap,0.5,-12)
         end
         refreshStarPosition()
-        if sourceControl then track(sourceControl:GetPropertyChangedSignal("Text"):Connect(refreshStarPosition)) end
+        track(caption:GetPropertyChangedSignal("TextBounds"):Connect(refreshStarPosition))
+        track(caption:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshStarPosition))
         local function setStar(value)
             if starred==value then return end
             starred=not starred
@@ -1593,7 +1605,6 @@ end
 
 local function createToggle(labelText, order, default, callback)
     local row = rowFrame(order)
-    row:SetAttribute("LucidFavoriteStarRight",true)
     for categoryName,body in pairs(categories) do
         if row:IsDescendantOf(body) then
             state.featureNavigationGroups[labelText]=state.mainNavigation.categoryGroup[categoryName]
@@ -1601,7 +1612,7 @@ local function createToggle(labelText, order, default, callback)
         end
     end
 
-    create("TextLabel", {
+    local label=create("TextLabel", {
         Size                   = UDim2.new(1, -94, 1, 0),
         BackgroundTransparency = 1,
         Text                   = labelText,
@@ -1661,7 +1672,7 @@ local function createToggle(labelText, order, default, callback)
     end
 
     btn.MouseButton1Click:Connect(fireToggle)
-    registerFavorite(labelText, fireToggle, row)
+    registerFavorite(labelText, fireToggle, label)
 
     toggleRegistry[labelText] = setToggle
     activeFeatures[labelText] = default == true
@@ -3328,11 +3339,11 @@ currentSection=gotoTools
 sectionLabel("Go To Player", nextOrder())
 local gotoRow = rowFrame(nextOrder(), 30)
 local gotoBox = styledBox(gotoRow, {
-    Size = UDim2.new(1, -82, 0, 24), Position = UDim2.new(0, 0, 0.5, -12),
+    Size = UDim2.new(1, -100, 0, 24), Position = UDim2.new(0, 0, 0.5, -12),
     Text = "", PlaceholderText = "Username or display name",
 })
 local gotoBtn = create("TextButton", {
-    Size = UDim2.new(0, 72, 0, 24), Position = UDim2.new(1, -72, 0.5, -12),
+    Size = UDim2.new(0, 90, 0, 24), Position = UDim2.new(1, -90, 0.5, -12),
     BackgroundColor3 = Color3.fromRGB(75, 50, 160), BorderSizePixel = 0,
     Text = "Go To", TextColor3 = Color3.fromRGB(240, 235, 255),
     TextSize = 11, Font = Enum.Font.GothamSemibold, Parent = gotoRow,
@@ -3513,13 +3524,12 @@ local function goToRequestedPlayer()
 end
 
 gotoBtn.MouseButton1Click:Connect(goToRequestedPlayer)
-registerFavorite("Go To Player",goToRequestedPlayer,gotoRow,gotoBtn,"Go To")
+registerFavorite("Go To Player",goToRequestedPlayer,gotoBtn)
 gotoBox.FocusLost:Connect(function(enterPressed)
     if enterPressed then goToRequestedPlayer() end
 end)
 local returnRow=rowFrame(nextOrder(),30)
 local returnButtonWidth=math.min(260,math.max(64,52+#"Return to Previous Position"*6.6))
-returnRow:SetAttribute("LucidFavoriteStarX",returnButtonWidth-27)
 local returnButton=create("TextButton",{Size=UDim2.new(0,returnButtonWidth,0,26),Position=UDim2.new(0.5,-returnButtonWidth/2,0,0),BackgroundColor3=Color3.fromRGB(62,52,92),
     BorderSizePixel=0,Text="Return to Previous Position",TextColor3=Color3.fromRGB(235,230,245),
     TextSize=11,Font=Enum.Font.GothamSemibold,Parent=returnRow})
@@ -3534,7 +3544,7 @@ local function returnPreviousPosition()
     end
 end
 returnButton.MouseButton1Click:Connect(returnPreviousPosition)
-registerFavorite("Return Position",returnPreviousPosition,returnRow,returnButton,"Return to Previous Position")
+registerFavorite("Return Position",returnPreviousPosition,returnButton)
 local recentGotoRow=create("Frame",{Size=UDim2.new(1,0,0,22),BackgroundTransparency=1,
     LayoutOrder=nextOrder(),Parent=currentSection})
 local recentGotoTitle=create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
@@ -5590,7 +5600,6 @@ local setPhotoModeToggle
 local function actionButton(textValue, callback, color)
     local row = rowFrame(nextOrder(), 32)
     local compactWidth=math.min(260,math.max(64,52+#textValue*6.6))
-    row:SetAttribute("LucidFavoriteStarX",compactWidth-27)
     local button = create("TextButton", {
         Size = UDim2.new(0, compactWidth, 0, 28), Position=UDim2.new(0.5,-compactWidth/2,0,0),
         BackgroundColor3 = color or Color3.fromRGB(62, 52, 92),
@@ -5610,7 +5619,7 @@ local function actionButton(textValue, callback, color)
     create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = button })
     local function runAction() callback(button) end
     button.MouseButton1Click:Connect(runAction)
-    registerFavorite(textValue, runAction, row, button)
+    registerFavorite(textValue, runAction, button)
     state.commandActions=state.commandActions or {}
     state.commandActions[textValue]=runAction
     return button
@@ -7213,7 +7222,7 @@ waypointDropdownButton.MouseButton1Click:Connect(function() setWaypointDropdownO
 registerFavorite("Quick Waypoint List", function()
     categoryMeta["Waypoints"].setOpen(true)
     setWaypointDropdownOpen(true)
-end, waypointDropdownRow, waypointDropdownButton)
+end, waypointDropdownButton)
 refreshWaypointDropdown=function()
     if state.waypointApi and state.waypointApi.refreshTeleportWindow then
         state.waypointApi.refreshTeleportWindow()
@@ -8424,6 +8433,13 @@ local currentSyncFavorite=create("TextButton",{Size=UDim2.new(0,28,0,26),Positio
     BackgroundColor3=Color3.fromRGB(50,45,65),BorderSizePixel=0,Text="☆",
     TextColor3=Color3.fromRGB(155,145,175),TextSize=17,Font=Enum.Font.GothamBold,Parent=currentSyncEmoteRow})
 create("UICorner",{CornerRadius=UDim.new(0,5),Parent=currentSyncFavorite})
+local function positionCurrentSyncFavorite()
+    local nameWidth=math.min(currentSyncEmoteName.TextBounds.X,currentSyncEmoteName.AbsoluteSize.X)
+    currentSyncFavorite.Position=UDim2.new(0,84+math.ceil(nameWidth)+4,0.5,-13)
+end
+track(currentSyncEmoteName:GetPropertyChangedSignal("TextBounds"):Connect(positionCurrentSyncFavorite))
+track(currentSyncEmoteName:GetPropertyChangedSignal("AbsoluteSize"):Connect(positionCurrentSyncFavorite))
+positionCurrentSyncFavorite()
 state.updateCurrentSyncEmote=function(id,name)
     state.currentSyncEmote=id and {id=id,name=tostring(name or ("Emote "..tostring(id)))} or nil
     currentSyncEmoteName.Text=state.currentSyncEmote and state.currentSyncEmote.name or "None"
@@ -13422,7 +13438,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.63 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.64 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15177,7 +15193,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.63] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.64] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.63] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.64] Loaded, but this executor does not expose queue_on_teleport")
 end
