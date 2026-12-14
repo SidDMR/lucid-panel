@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.85
+--// Lucid Panel v6.0.86
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -742,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.85",
+    Text                   = "LUCID PANEL  •  v6.0.86",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -2367,6 +2367,40 @@ end)
 --  SECTION 3 ─ JUMP HEIGHT  (TextBox + Lock toggle)
 -- ════════════════════════════════════════════════════════════
 sectionLabel("Jump Height", nextOrder())
+do
+    local jumping=Enum.HumanoidStateType.Jumping
+    local enabled=false
+    local humanoid,original,changed
+    local function restore()
+        if changed then changed:Disconnect(); changed=nil end
+        if humanoid and humanoid.Parent then humanoid:SetStateEnabled(jumping,original) end
+        humanoid=nil
+    end
+    local function bind(character)
+        local target=character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid",5)
+        if not enabled or character~=LocalPlayer.Character or not target or not target:IsA("Humanoid") or target==humanoid then return end
+        restore()
+        humanoid=target
+        original=target:GetStateEnabled(jumping)
+        changed=target.StateEnabledChanged:Connect(function(kind,allowed)
+            if enabled and humanoid==target and kind==jumping and not allowed then
+                original=false
+                if not target:GetStateEnabled(jumping) then target:SetStateEnabled(jumping,true) end
+            end
+        end)
+        target:SetStateEnabled(jumping,true)
+    end
+    createToggle("Enable Jumping",nextOrder(),false,function(on)
+        enabled=on
+        if on and LocalPlayer.Character then bind(LocalPlayer.Character)
+        elseif not on then restore() end
+    end)
+    track(LocalPlayer.CharacterAdded:Connect(function(character) if enabled then bind(character) end end))
+    track(LocalPlayer.CharacterRemoving:Connect(function(character)
+        if humanoid and humanoid.Parent==character then restore() end
+    end))
+    addCleanup(function() enabled=false; restore() end)
+end
 
 local jhRow = rowFrame(nextOrder())
 
@@ -14358,7 +14392,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.85 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.86 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -14971,7 +15005,7 @@ state.initializeCommandConsole=function()
     end
     local toggleCommandAliases={
         esp="ESP All",ea="ESP All",headless="Local Headless",hl="Local Headless",noclip="Noclip",antifling="Enable Anti-Fling",airwalk="Enable Air Walk",freeze="Freeze Me",
-        infjump="Enable Inf. Jump",shiftlock="Enable Shift Lock Option",clicktp="Left Alt + Click TP",
+        jumping="Enable Jumping",infjump="Enable Inf. Jump",shiftlock="Enable Shift Lock Option",clicktp="Left Alt + Click TP",
         autoclick="Enable AutoClick",batmacro="Bat Click + Re-equip",partycomfort="Remove Party Mode Effects",cleanlighting="Clean Lighting (Always)",spawnpoint="Return Where I Died",respawnondeath="Return Where I Died",rod="Return Where I Died",recovery="Character Recovery Loop",
         camerashake="Remove Camera Shake",unlockmouse="Unlock Mouse",photomode="Photo Mode — Clean Freecam",
         isolate="Photo Isolation — Hide Other Players",hideplayers="Hide Named Players",
@@ -16211,7 +16245,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.85] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.86] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.85] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.86] Loaded, but this executor does not expose queue_on_teleport")
 end
