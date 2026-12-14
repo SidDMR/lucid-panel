@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.72
+--// Lucid Panel v6.0.73
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -741,7 +741,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.72",
+    Text                   = "LUCID PANEL  •  v6.0.73",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -13929,7 +13929,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.72 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.73 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -14520,17 +14520,19 @@ state.initializeCommandConsole=function()
     local function normalize(value) return tostring(value or ""):lower():gsub("%b()",""):gsub("[^%w]","") end
     local function resolveOpenTarget(argument)
         local raw=argument:lower():match("^%s*(.-)%s*$")
-        local tab=raw:match("^(.-)%.exe$")
-        local name=(tab or raw):gsub("%s+"," ")
+        local detachedTab=raw:match("^(.-)%.d$")
+        local normalTab=raw:match("^(.-)%.exe$")
+        local mode=detachedTab and "detached" or (normalTab and "tab" or nil)
+        local name=(detachedTab or normalTab or raw):gsub("%s+"," ")
         local group
         for candidate in pairs(state.mainNavigation.groups) do
             if candidate:lower()==name then group=candidate; break end
         end
-        if group and not tab then return group end
+        if group and not mode then return group end
         for candidate,meta in pairs(categoryMeta) do
-            if candidate:lower()==name then return candidate,meta end
+            if candidate:lower()==name then return candidate,meta,mode end
         end
-        return group
+        if mode~="detached" then return group,nil,mode end
     end
     local toggleCommandAliases={
         esp="ESP All",ea="ESP All",headless="Local Headless",hl="Local Headless",noclip="Noclip",antifling="Enable Anti-Fling",airwalk="Enable Air Walk",freeze="Freeze Me",
@@ -14642,7 +14644,7 @@ state.initializeCommandConsole=function()
             {command="!lgdir <direction>",description="Set Go To/Loop Go To direction, including headsit and snowboard"},
             {command="!loopgoto <player>",description="Continuously follow a player"},
             {command="!migraine",description="Apply Migraine Comfort lighting"},
-            {command="!open <section>",description="Open a navigation group or tab. In chat, use open emotes.exe"},
+            {command="!open <section>",description="In chat, use open emotes.exe for a tab or open emotes.d to detach it"},
             {command="!panel",description="Show or hide the main Lucid panel"},
             {command="!return",description="Return to the previous teleport position"},
             {command="!restore",description="Recover the local character and restore its camera"},
@@ -14949,9 +14951,14 @@ state.initializeCommandConsole=function()
             else finish(false,"Dex++ unload unavailable") end
             return
         elseif command=="open" then
-            local target,meta=resolveOpenTarget(rest)
-            if not target then finish(false,"Unknown tab. Try open emotes.exe or !open tools"); return end
-            if meta and meta.body.Parent==meta.dock:FindFirstChildWhichIsA("ScrollingFrame") then
+            local target,meta,mode=resolveOpenTarget(rest)
+            if not target then finish(false,"Unknown tab. Try open emotes.exe or open emotes.d"); return end
+            if mode=="detached" then
+                if meta.body.Parent==meta.wrapper then meta.setDetached(true) end
+                meta.revealDock()
+                finish(true,"Opened "..target.." detached")
+                return
+            elseif meta and meta.body.Parent~=meta.wrapper then
                 meta.revealDock()
             else
                 mainFrame.Visible=true
@@ -15152,8 +15159,9 @@ state.initializeCommandConsole=function()
         if token=="" then return false end
         if (shortCommandAliases[token] or token)=="open" and prefix~="!" then
             local verb=first:lower()
-            return (verb=="open" or verb=="op") and rest:lower():match("%.exe$")~=nil
-                and resolveOpenTarget(rest)~=nil
+            if verb~="open" and verb~="op" then return false end
+            local target,_,mode=resolveOpenTarget(rest)
+            return target~=nil and mode~=nil
         end
         if chatAliases[token] then return true end
         for _,entry in ipairs(buildCommandCatalog()) do
@@ -15724,7 +15732,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.72] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.73] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.72] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.73] Loaded, but this executor does not expose queue_on_teleport")
 end
