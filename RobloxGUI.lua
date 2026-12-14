@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.89
+--// Lucid Panel v6.0.90
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -742,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.89",
+    Text                   = "LUCID PANEL  •  v6.0.90",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -3365,7 +3365,6 @@ do
     local mode=0
     local names={[0]="Off","Mouse 1 (Left)","Mouse 2 (Right)","Both"}
     local held={}
-    local overSelector=false
     local focused=true
     local selector=create("TextButton",{Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(54,46,76),
         BorderSizePixel=0,Text="Mouse Hold: Off",TextColor3=Color3.fromRGB(225,215,240),TextSize=11,
@@ -3401,20 +3400,38 @@ do
         end
     end
     local function isSelected(index) return mode==index or mode==3 end
+    local function pointerOverSelector(pointer)
+        local item=selector
+        while item and item:IsA("GuiObject") do
+            if not item.Visible then return false end
+            item=item.Parent
+        end
+        if not screenGui.Enabled then return false end
+        if not screenGui.IgnoreGuiInset then pointer-=game:GetService("GuiService"):GetGuiInset() end
+        local position,size=selector.AbsolutePosition,selector.AbsoluteSize
+        return pointer.X>=position.X and pointer.X<position.X+size.X
+            and pointer.Y>=position.Y and pointer.Y<position.Y+size.Y
+    end
     local function refresh()
         local pointer=UserInputService:GetMouseLocation()
-        local blocked=not focused or overSelector or (state.mouseHoldOverGui and state.mouseHoldOverGui(pointer.X,pointer.Y))
+        local blocked=mode~=0 and (pointerOverSelector(pointer) or (state.mouseHoldOverGui and state.mouseHoldOverGui(pointer.X,pointer.Y)))
+        local waiting=false
         for index=1,2 do
             local send=held[index]
-            if send and (blocked or not isSelected(index)) then
-                if sendInput(send,index,false,pointer) and (focused or send~=viaExecutor) then held[index]=nil end
-            elseif not send and not blocked and isSelected(index) and not startHold(index,pointer) then
-                state.setMouseHoldMode(0)
-                notifyLucid("Mouse Hold","Mouse input is unavailable",Color3.fromRGB(235,175,70))
-                return
+            local selected=isSelected(index)
+            if send and (not focused or not selected) then
+                held[index]=nil
+                if not sendInput(send,index,false,pointer) then held[index]=send end
+            elseif not send and selected and focused then
+                if blocked then waiting=true
+                elseif not startHold(index,pointer) then
+                    state.setMouseHoldMode(0)
+                    notifyLucid("Mouse Hold","Mouse input is unavailable",Color3.fromRGB(235,175,70))
+                    return
+                end
             end
         end
-        selector.Text="Mouse Hold: "..names[mode]..(mode~=0 and blocked and " • Move off UI" or "")
+        selector.Text="Mouse Hold: "..names[mode]..(waiting and " • Move off UI" or "")
     end
     state.setMouseHoldMode=function(value)
         mode=value
@@ -3429,12 +3446,17 @@ do
             if on~=selected then state.setMouseHoldMode(mode+(on and index or -index)) end
         end
     end
-    selector.MouseEnter:Connect(function() overSelector=true; refresh() end)
-    selector.MouseLeave:Connect(function() overSelector=false; refresh() end)
     selector.Activated:Connect(function()
-        overSelector=true
         state.setMouseHoldMode((mode+1)%4)
     end)
+    track(UserInputService.InputEnded:Connect(function(input)
+        local kind=input.UserInputType
+        local index=kind==Enum.UserInputType.MouseButton1 and 1 or (kind==Enum.UserInputType.MouseButton2 and 2 or nil)
+        if not index or not held[index] or not isSelected(index) then return end
+        -- The physical button-up can clear an injected hold on the same button.
+        held[index]=nil
+        task.defer(function() if screenGui.Parent and isSelected(index) then refresh() end end)
+    end))
     track(UserInputService.InputChanged:Connect(function(input)
         if (mode~=0 or next(held)) and input.UserInputType==Enum.UserInputType.MouseMovement then refresh() end
     end))
@@ -14525,7 +14547,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.89 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.90 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16379,7 +16401,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.89] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.90] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.89] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.90] Loaded, but this executor does not expose queue_on_teleport")
 end
