@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.92
+--// Lucid Panel v6.0.93
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -447,17 +447,26 @@ end
 -- ============================================================
 -- UTILITY: create Instance with properties
 -- ============================================================
+state.detachedWindowTop=function(parent)
+    if not parent:IsA("ScreenGui") or parent.ScreenInsets~=Enum.ScreenInsets.CoreUISafeInsets then return 0 end
+    local guiService=game:GetService("GuiService")
+    local device=guiService:GetInsetArea(Enum.ScreenInsets.DeviceSafeInsets)
+    local core=guiService:GetInsetArea(Enum.ScreenInsets.CoreUISafeInsets)
+    return math.min(0,device.Min.Y-core.Min.Y)
+end
+
 state.fitWindowToViewport=function(window, scaleToFit)
     local parent=window.Parent
     if not parent or not window.Visible then return end
     local area=parent.AbsoluteSize
     if area.X<=0 or area.Y<=0 then return end
+    local top=scaleToFit and state.detachedWindowTop(parent) or 0
     local size,position,anchor=window.Size,window.Position,window.AnchorPoint
     local width=size.X.Scale*area.X+size.X.Offset
     local height=size.Y.Scale*area.Y+size.Y.Offset
     local scale=window:FindFirstChildOfClass("UIScale")
     if scaleToFit and width>0 and height>0 then
-        local factor=math.min(1,math.max(1,area.X-12)/width,math.max(1,area.Y-12)/height)
+        local factor=math.min(1,math.max(1,area.X-12)/width,math.max(1,area.Y-top-12)/height)
         if scale then scale.Scale=factor
         elseif factor<1 then scale=create("UIScale",{Scale=factor,Parent=window}) end
     end
@@ -466,7 +475,7 @@ state.fitWindowToViewport=function(window, scaleToFit)
     local x=position.X.Scale*area.X+position.X.Offset-width*anchor.X
     local y=position.Y.Scale*area.Y+position.Y.Offset-height*anchor.Y
     local fitX=math.clamp(x,0,math.max(0,area.X-width))
-    local fitY=math.clamp(y,0,math.max(0,area.Y-height))
+    local fitY=math.clamp(y,top,math.max(top,area.Y-height))
     if math.abs(fitX-x)>0.01 or math.abs(fitY-y)>0.01 then
         window.Position=UDim2.new(position.X.Scale,position.X.Offset+fitX-x,
             position.Y.Scale,position.Y.Offset+fitY-y)
@@ -742,7 +751,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.92",
+    Text                   = "LUCID PANEL  •  v6.0.93",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -11735,7 +11744,8 @@ actionButton("Snap Detached Windows to Edges",function(button)
         if item.isDetached() and window and window.Visible then
             local p=window.AbsolutePosition; local s=window.AbsoluteSize
             local x=(p.X+s.X/2)<viewport.X/2 and 8 or math.max(8,viewport.X-s.X-8)
-            local y=math.clamp(p.Y,8,math.max(8,viewport.Y-s.Y-8))
+            local top=state.detachedWindowTop(window.Parent)
+            local y=math.clamp(p.Y,top,math.max(top,window.Parent.AbsoluteSize.Y-s.Y-8))
             window.Position=UDim2.new(0,x,0,y)
         end
     end
@@ -14597,7 +14607,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.92 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.93 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16451,7 +16461,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.92] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.93] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.92] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.93] Loaded, but this executor does not expose queue_on_teleport")
 end
