@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.80
+--// Lucid Panel v6.0.81
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -741,7 +741,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.80",
+    Text                   = "LUCID PANEL  •  v6.0.81",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -10056,8 +10056,10 @@ state.initializeEmoteStudio=function(api)
     currentSection=state.emoteModuleTabs.states
     local statesStatus=create("TextLabel",{Size=UDim2.new(1,0,0,22),BackgroundTransparency=1,Text="Custom states ready",
         TextColor3=Color3.fromRGB(155,190,165),TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,
+        TextWrapped=true,AutomaticSize=Enum.AutomaticSize.Y,
         LayoutOrder=nextOrder(),Parent=currentSection})
     local stateLabels,stateSpeedBoxes={},{}
+    local selectedPresetLabel
     local animationSlots={
         {key="Idle",folder="idle",preferred="Animation1"},
         {key="Idle2",label="Idle 2",folder="idle",preferred="Animation2",exact=true},
@@ -10095,7 +10097,7 @@ state.initializeEmoteStudio=function(api)
             end
         end
         if not next(animations) then return nil,"No movement animations were visible on that avatar" end
-        return {animations=animations,speeds=speeds,sourceUserId=player.UserId}
+        return {animations=animations,speeds=speeds}
     end
     local function restoreStates()
         for animation,id in pairs(stateOriginals) do if animation and animation.Parent then animation.AnimationId=id end end; table.clear(stateOriginals)
@@ -10127,6 +10129,63 @@ state.initializeEmoteStudio=function(api)
             end
         end)) end
     end
+    local function loadStateValues(preset)
+        state.emoteStateAnimations=table.clone(preset.animations or {})
+        state.emoteStateSpeeds=table.clone(preset.speeds or {})
+        for _,slot in ipairs(animationSlots) do
+            local id=state.emoteStateAnimations[slot.key]
+            stateLabels[slot.key].Text=(slot.label or slot.key)..": "..(id and id~="" and tostring(id) or "None")
+            stateSpeedBoxes[slot.key].Text=string.format("%.1f",tonumber(state.emoteStateSpeeds[slot.key]) or 1)
+        end
+    end
+    local _,_,setPresetAnimationsEnabled=createToggle("Enable Preset Animations",nextOrder(),false,function(on)
+        state.emotePresetEnabled=on; applyStates()
+    end)
+    local copyRow=rowFrame(nextOrder(),30)
+    local playerNameBox=styledBox(copyRow,{Size=UDim2.new(1,-122,0,26),Text="",PlaceholderText="Player name"})
+    local copyStatesButton=create("TextButton",{Size=UDim2.fromOffset(52,26),Position=UDim2.new(1,-116,0,0),
+        BackgroundColor3=Color3.fromRGB(55,75,105),BorderSizePixel=0,Text="Copy",
+        TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=copyRow})
+    local applyStatesButton=create("TextButton",{Size=UDim2.fromOffset(58,26),Position=UDim2.new(1,-58,0,0),
+        BackgroundColor3=Color3.fromRGB(48,105,62),BorderSizePixel=0,Text="Apply",
+        TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=copyRow})
+    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=copyStatesButton})
+    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=applyStatesButton})
+    local saveRow=rowFrame(nextOrder(),30)
+    local presetNameBox=styledBox(saveRow,{Size=UDim2.new(1,-82,0,26),Text="",PlaceholderText="Preset name"})
+    local saveStatesButton=create("TextButton",{Size=UDim2.fromOffset(76,26),Position=UDim2.new(1,-76,0,0),
+        BackgroundColor3=Color3.fromRGB(55,75,105),BorderSizePixel=0,Text="Save Preset",
+        TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=saveRow})
+    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=saveStatesButton})
+    local function copyPlayerStates()
+        local player=findEmoteSyncPlayer(playerNameBox.Text:match("^%s*(.-)%s*$"):gsub("^@",""))
+        if not player then
+            statesStatus.Text="Enter another player in this server"
+            return
+        end
+        local copied,problem=capturePlayerStates(player)
+        if not copied then statesStatus.Text=problem; return end
+        loadStateValues(copied)
+        playerNameBox.Text=player.Name
+        presetNameBox.PlaceholderText=player.Name.." animations"
+        if state.emotePresetEnabled then applyStates()
+        else statesStatus.Text="Copied from @"..player.Name.." — press Apply" end
+    end
+    local function saveCurrentStates()
+        local name=presetNameBox.Text:match("^%s*(.-)%s*$")
+        if name=="" then statesStatus.Text="Enter a name to save a preset"; return end
+        state.emoteStatePresets[name]={animations=table.clone(state.emoteStateAnimations),speeds=table.clone(state.emoteStateSpeeds)}
+        selectedPreset=name
+        if selectedPresetLabel then selectedPresetLabel.Text="State Preset: "..name end
+        presetNameBox.Text=""
+        local saved=saveGlobalEmoteFavorites()
+        statesStatus.Text=(saved and "Saved preset: " or "Session-only preset: ")..name
+    end
+    copyStatesButton.Activated:Connect(copyPlayerStates)
+    playerNameBox.FocusLost:Connect(function(enterPressed) if enterPressed then copyPlayerStates() end end)
+    applyStatesButton.Activated:Connect(function() setPresetAnimationsEnabled(true,true) end)
+    saveStatesButton.Activated:Connect(saveCurrentStates)
+    presetNameBox.FocusLost:Connect(function(enterPressed) if enterPressed then saveCurrentStates() end end)
     for _,slot in ipairs(animationSlots) do
         local stateName=slot.key
         local displayName=slot.label or stateName
@@ -10157,9 +10216,6 @@ state.initializeEmoteStudio=function(api)
             state.emoteStateAnimations[stateName]=tostring(id); label.Text=displayName..": "..id; idBox.Text=""; saveGlobalEmoteFavorites(); applyStates()
         end)
     end
-    local _,_,setPresetAnimationsEnabled=createToggle("Enable Preset Animations",nextOrder(),false,function(on)
-        state.emotePresetEnabled=on; applyStates()
-    end)
     speedControl(currentSection)
 
     -- PRESETS
@@ -10176,18 +10232,14 @@ state.initializeEmoteStudio=function(api)
     state.initializeEmoteCollections()
     sectionLabel("Movement State Presets",nextOrder())
     create("TextLabel",{Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,
-        Text="These save animation replacements for idle, walk, run and other movement states — not emote lists.",
+        Text="Apply a saved movement preset here. Copy and save animations from the States tab.",
         TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextColor3=Color3.fromRGB(165,155,185),
         TextSize=10,Font=Enum.Font.Gotham,LayoutOrder=nextOrder(),Parent=currentSection})
-    local presetNameRow=rowFrame(nextOrder(),28)
-    local presetName=styledBox(presetNameRow,{Size=UDim2.new(1,-104,0,26),Text="",PlaceholderText="Movement-state preset name..."})
-    local savePreset=create("TextButton",{Size=UDim2.new(0,98,0,26),Position=UDim2.new(1,-98,0,0),BackgroundColor3=Color3.fromRGB(48,105,62),
-        BorderSizePixel=0,Text="Save States",TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=presetNameRow})
-    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=savePreset})
     local selectRow=rowFrame(nextOrder(),30)
     local presetSelect=create("TextButton",{Size=UDim2.new(1,-66,0,26),BackgroundColor3=Color3.fromRGB(52,47,70),
         BorderSizePixel=0,Text="State Preset: Select...",TextColor3=Color3.fromRGB(235,230,245),
         TextSize=10,Font=Enum.Font.GothamSemibold,Parent=selectRow})
+    selectedPresetLabel=presetSelect
     create("UICorner",{CornerRadius=UDim.new(0,6),Parent=presetSelect})
     presetSelect.Activated:Connect(function()
         local names={}; for name in pairs(state.emoteStatePresets) do table.insert(names,name) end; table.sort(names)
@@ -10205,49 +10257,9 @@ state.initializeEmoteStudio=function(api)
             notifyLucid("State presets","Select a preset first",Color3.fromRGB(235,175,70))
             return
         end
-        state.emoteStateAnimations=table.clone(preset.animations or {}); state.emoteStateSpeeds=table.clone(preset.speeds or {})
-        for _,slot in ipairs(animationSlots) do
-            local id=state.emoteStateAnimations[slot.key]
-            stateLabels[slot.key].Text=(slot.label or slot.key)..": "..(id and id~="" and tostring(id) or "None")
-            stateSpeedBoxes[slot.key].Text=string.format("%.1f",tonumber(state.emoteStateSpeeds[slot.key]) or 1)
-        end
+        loadStateValues(preset)
         setPresetAnimationsEnabled(true,true)
         notifyLucid(selectedPreset,statesStatus.Text,Color3.fromRGB(75,210,120))
-    end)
-    local importRow=rowFrame(nextOrder(),30)
-    local importName=styledBox(importRow,{Size=UDim2.new(1,-72,0,26),Text="",PlaceholderText="Player name in this server"})
-    local importPreset=create("TextButton",{Size=UDim2.fromOffset(66,26),Position=UDim2.new(1,-66,0,0),
-        BackgroundColor3=Color3.fromRGB(55,75,105),BorderSizePixel=0,Text="Import",
-        TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=importRow})
-    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=importPreset})
-    local function importPlayerPreset()
-        local player=findEmoteSyncPlayer(importName.Text:match("^%s*(.-)%s*$"):gsub("^@",""))
-        if not player then
-            notifyLucid("State preset import","Enter another player in this server",Color3.fromRGB(230,90,105))
-            return
-        end
-        local preset,problem=capturePlayerStates(player)
-        if not preset then
-            notifyLucid("State preset import",problem,Color3.fromRGB(230,90,105))
-            return
-        end
-        local baseName=player.Name.." animations"
-        local name,suffix=baseName,2
-        while state.emoteStatePresets[name] and state.emoteStatePresets[name].sourceUserId~=player.UserId do
-            name=baseName.." ("..suffix..")"; suffix+=1
-        end
-        state.emoteStatePresets[name]=preset
-        selectedPreset=name; presetSelect.Text="State Preset: "..name
-        importName.Text=player.Name
-        local saved=saveGlobalEmoteFavorites()
-        notifyLucid("State preset imported",name..(saved and "" or " • session only"),Color3.fromRGB(75,210,120))
-    end
-    importPreset.Activated:Connect(importPlayerPreset)
-    importName.FocusLost:Connect(function(enterPressed) if enterPressed then importPlayerPreset() end end)
-    savePreset.MouseButton1Click:Connect(function()
-        local name=presetName.Text:match("^%s*(.-)%s*$"); if name=="" then presetName.Text="Name required"; return end
-        state.emoteStatePresets[name]={animations=table.clone(state.emoteStateAnimations),speeds=table.clone(state.emoteStateSpeeds)}
-        selectedPreset=name; presetSelect.Text="State Preset: "..name; presetName.Text=""; saveGlobalEmoteFavorites()
     end)
     smallButton(currentSection,"Advanced / Sync Tools",function() state.emoteModuleTabs.set("Legacy") end,Color3.fromRGB(65,52,95))
     speedControl(state.emoteModuleTabs.favorites,true,state.emoteModuleTabs.favoriteStopRow)
@@ -14046,7 +14058,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.80 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.81 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15883,7 +15895,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.80] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.81] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.80] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.81] Loaded, but this executor does not expose queue_on_teleport")
 end
