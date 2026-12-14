@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.84
+--// Lucid Panel v6.0.85
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -742,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.84",
+    Text                   = "LUCID PANEL  •  v6.0.85",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -7873,29 +7873,102 @@ state.initializeFullbright=function()
     addCleanup(function() state.fullbrightEnabled=false; restoreFullbright(); state.refreshFullbright=nil end)
 end
 state.initializeFullbright()
-local brightEffectState = {}
-createToggle("Disable Bright Effects", nextOrder(), false, function(on)
-    for _, effect in ipairs(Lighting:GetChildren()) do
-        if effect:IsA("BloomEffect") or effect:IsA("SunRaysEffect") or effect:IsA("ColorCorrectionEffect")
-            or effect:IsA("DepthOfFieldEffect") or effect:IsA("BlurEffect") then
-            if on then
-                if brightEffectState[effect] == nil then
-                    local originalEnabled=effect.Enabled
-                    if state.getWormLightingOriginal then originalEnabled=state.getWormLightingOriginal(effect,"Enabled") end
-                    brightEffectState[effect]=originalEnabled
-                end
-                effect.Enabled=false
-            elseif brightEffectState[effect] ~= nil then
-                effect.Enabled=brightEffectState[effect]; brightEffectState[effect]=nil
-            end
+do
+    local enabled=false
+    local camera
+    local observed={}
+    local lightingConnections,cameraConnections={},{}
+    local function disconnectAll(list)
+        for _,connection in ipairs(list) do connection:Disconnect() end
+        table.clear(list)
+    end
+    local function effectProperty(object)
+        if object==Lighting then return "ExposureCompensation" end
+        local parent=object.Parent
+        if not parent or (parent~=Lighting and parent~=camera) then return end
+        if object:IsA("BloomEffect") or object:IsA("SunRaysEffect") then return "Intensity" end
+        if object:IsA("ColorCorrectionEffect") then return "Brightness" end
+        if parent==Lighting and object:IsA("Atmosphere") then return "Glare" end
+    end
+    local function originalValue(object,record)
+        local current=object[record.property]
+        return current==record.applied and record.original or current
+    end
+    local function release(object)
+        local record=observed[object]
+        if not record then return end
+        observed[object]=nil
+        record.connection:Disconnect()
+        pcall(function()
+            local value=originalValue(object,record)
+            if object[record.property]~=value then object[record.property]=value end
+        end)
+    end
+    local function refreshObject(object)
+        local property=enabled and effectProperty(object)
+        if not property or (state.ownsWormLightingProperty and state.ownsWormLightingProperty(object,property)) then
+            release(object)
+            return
         end
+        if observed[object] then return end
+        local record={property=property}
+        observed[object]=record
+        local function apply()
+            if observed[object]~=record then return end
+            local value=object[property]
+            if value==record.applied then return end
+            record.original=value
+            record.applied=math.min(value,0)
+            if value~=record.applied then object[property]=record.applied end
+        end
+        record.connection=object:GetPropertyChangedSignal(property):Connect(apply)
+        apply()
     end
-end)
-addCleanup(function()
-    for effect, enabled in pairs(brightEffectState) do
-        if effect and effect.Parent then effect.Enabled=enabled end
+    local function watchContainer(container,connections)
+        table.insert(connections,container.ChildAdded:Connect(function(object) task.defer(refreshObject,object) end))
+        table.insert(connections,container.ChildRemoved:Connect(refreshObject))
+        for _,object in ipairs(container:GetChildren()) do refreshObject(object) end
     end
-end)
+    local function refreshCamera()
+        disconnectAll(cameraConnections)
+        camera=workspace.CurrentCamera
+        for object in pairs(observed) do refreshObject(object) end
+        if camera then watchContainer(camera,cameraConnections) end
+    end
+    local function stop()
+        enabled=false
+        disconnectAll(lightingConnections)
+        disconnectAll(cameraConnections)
+        for object in pairs(observed) do release(object) end
+        camera=nil
+    end
+    state.releaseBrightEffect=release
+    state.refreshBrightEffect=refreshObject
+    state.refreshBrightEffects=function()
+        if not enabled then return end
+        refreshObject(Lighting)
+        for _,object in ipairs(Lighting:GetChildren()) do refreshObject(object) end
+    end
+    state.getUnclampedExposure=function()
+        local record=observed[Lighting]
+        return record and originalValue(Lighting,record) or Lighting.ExposureCompensation
+    end
+    createToggle("Disable Bright Effects",nextOrder(),false,function(on)
+        if enabled==on then return end
+        if not on then stop(); return end
+        if state.fullbrightEnabled and toggleRegistry.Fullbright then toggleRegistry.Fullbright(false,true) end
+        enabled=true
+        refreshObject(Lighting)
+        watchContainer(Lighting,lightingConnections)
+        table.insert(lightingConnections,workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(refreshCamera))
+        refreshCamera()
+    end)
+    addCleanup(function()
+        stop()
+        state.releaseBrightEffect=nil; state.refreshBrightEffect=nil; state.refreshBrightEffects=nil
+        state.getUnclampedExposure=nil
+    end)
+end
 
 -- Marketplace emote browser. Roblox's catalog API identifies emote
 -- animations as asset type 61; only currently on-sale results are requested.
@@ -11012,7 +11085,7 @@ local function saveNamedProfile(button,profileOverride,silent,highlightsOnly)
         dockYScale=state.lucidDock and state.lucidDock.Position.Y.Scale or 1,
         dockYOffset=state.lucidDock and state.lucidDock.Position.Y.Offset or -10}
     payload.lighting={playerLightEnabled=state.playerLightEnabled==true,
-        brightness=Lighting.Brightness,exposure=Lighting.ExposureCompensation,
+        brightness=Lighting.Brightness,exposure=state.getUnclampedExposure and state.getUnclampedExposure() or Lighting.ExposureCompensation,
         clockTime=Lighting.ClockTime,fogStart=Lighting.FogStart,fogEnd=Lighting.FogEnd,
         ambient={Lighting.Ambient.R,Lighting.Ambient.G,Lighting.Ambient.B},
         outdoorAmbient={Lighting.OutdoorAmbient.R,Lighting.OutdoorAmbient.G,Lighting.OutdoorAmbient.B}}
@@ -11955,6 +12028,7 @@ if game.PlaceId==136070094363960 then
         local updateParty,cleanupParty=initializePartyProtection()
         local function watchLighting(object,targets)
             if lightingRecords[object] then return end
+            if state.releaseBrightEffect then state.releaseBrightEffect(object) end
             local original={}
             lightingRecords[object]={original=original,targets=targets}
             for property,value in pairs(targets) do
@@ -11970,6 +12044,7 @@ if game.PlaceId==136070094363960 then
                     writingLighting=true; object[property]=value; writingLighting=false
                 end
             end
+            if state.refreshBrightEffect then state.refreshBrightEffect(object) end
         end
         local function watchEventEffect(item)
             if item:IsA("Atmosphere") then
@@ -11995,6 +12070,10 @@ if game.PlaceId==136070094363960 then
             if record and record.original[property]~=nil then return record.original[property] end
             return object[property]
         end
+        state.ownsWormLightingProperty=function(object,property)
+            local record=lightingRecords[object]
+            return record~=nil and record.targets[property]~=nil
+        end
         local function stopLighting(useNormal)
             for _,connection in ipairs(lightingConnections) do connection:Disconnect() end
             table.clear(lightingConnections)
@@ -12010,12 +12089,12 @@ if game.PlaceId==136070094363960 then
                         elseif object:IsA("ColorCorrectionEffect") and object.Name=="EventCC" then values=record.targets
                         elseif object:IsA("SunRaysEffect") and object.Name=="SunRays" then values.Enabled=normalSunRays end
                     end
-                    if not disposed and values.Enabled~=nil and activeFeatures["Disable Bright Effects"] then values.Enabled=false end
                     for property,value in pairs(values) do pcall(function() object[property]=value end) end
                 end
             end
             table.clear(lightingRecords)
             cleanLightingMode=false
+            if not disposed and state.refreshBrightEffects then state.refreshBrightEffects() end
         end
         local function updateLighting()
             local eventUsesLighting=eventName=="LightsOut" or eventName=="Mist" or eventName=="Earthquake"
@@ -12220,7 +12299,7 @@ if game.PlaceId==136070094363960 then
             if remoteConnection then remoteConnection:Disconnect() end
             stopLighting(eventName~= "LightsOut" and eventName~="Mist" and eventName~="Earthquake")
             cleanupParty(); restoreQuake(); restoreBounce(); watchBounceCharacter(nil)
-            state.refreshWormEventProtection=nil; state.getWormLightingOriginal=nil
+            state.refreshWormEventProtection=nil; state.getWormLightingOriginal=nil; state.ownsWormLightingProperty=nil
         end)
     end
     initializeEventProtections()
@@ -14279,7 +14358,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.84 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.85 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16132,7 +16211,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.84] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.85] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.84] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.85] Loaded, but this executor does not expose queue_on_teleport")
 end
