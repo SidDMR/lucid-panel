@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.81
+--// Lucid Panel v6.0.83
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -234,6 +234,7 @@ state = {
     emoteStateSpeeds = {Idle=1,Walk=1,Run=1,Jump=1,Fall=1,Climb=1,Swim=1},
     emoteStatePresets = {},
     emotePresetEnabled = false,
+    emoteClipIds     = {},
     lowPerformanceMode = false,
     fpsCapEnabled      = true,
     fpsCapValue        = 350,
@@ -741,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.81",
+    Text                   = "LUCID PANEL  •  v6.0.83",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -8495,10 +8496,10 @@ local function playEmote(assetId,name,direction)
     local track=nil
     local tracksBefore={}
     for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do tracksBefore[playing]=true end
-    local nativeOk=pcall(function()
+    local nativeOk,nativePlayed=pcall(function()
         local description=humanoid:FindFirstChildOfClass("HumanoidDescription") or humanoid.HumanoidDescription
         description:AddEmote(emoteKey,tonumber(assetId))
-        humanoid:PlayEmote(emoteKey)
+        return humanoid:PlayEmote(emoteKey)
     end)
     if nativeOk then
         task.wait(0.15)
@@ -8507,6 +8508,11 @@ local function playEmote(assetId,name,direction)
             if not tracksBefore[playing] and (not newest or playing.Priority.Value>=newest.Priority.Value) then newest=playing end
         end
         track=newest
+        local clipId=track and track.Animation and emoteFavoriteKey(track.Animation.AnimationId)
+        local emoteId=emoteFavoriteKey(assetId)
+        if nativePlayed and emoteId and clipId and clipId:match("^[1-9]%d*$") and clipId~=emoteId then
+            state.emoteClipIds[emoteId]=clipId
+        end
     end
     if not track then
         local animation=Instance.new("Animation"); animation.AnimationId="rbxassetid://"..tostring(assetId)
@@ -9733,7 +9739,6 @@ emoteResults.LayoutOrder=nextOrder()
 emoteSpeedRow.LayoutOrder=100000
 
 state.initializeEmoteStudio=function(api)
-    local stateOriginals={}
     local selectedPreset=nil
     local function smallButton(parent,textValue,callback,color)
         local button=create("TextButton",{Size=UDim2.new(1,0,0,28),BackgroundColor3=color or Color3.fromRGB(52,47,70),
@@ -10060,6 +10065,10 @@ state.initializeEmoteStudio=function(api)
         LayoutOrder=nextOrder(),Parent=currentSection})
     local stateLabels,stateSpeedBoxes={},{}
     local selectedPresetLabel
+    local stateOriginals={}
+    local stateRevision=0
+    local boundAnimator,stateTrackConnection
+    local loadedStateClips={}
     local animationSlots={
         {key="Idle",folder="idle",preferred="Animation1"},
         {key="Idle2",label="Idle 2",folder="idle",preferred="Animation2",exact=true},
@@ -10099,35 +10108,147 @@ state.initializeEmoteStudio=function(api)
         if not next(animations) then return nil,"No movement animations were visible on that avatar" end
         return {animations=animations,speeds=speeds}
     end
+    local function stateAssetId(value)
+        local id=emoteFavoriteKey(value)
+        if id and id:match("^[1-9]%d*$") then return id end
+        if type(value)~="string" then return end
+        local url=value:lower():match("^%s*(.-)%s*$")
+        return url:match("^https?://www%.roblox%.com/catalog/([1-9]%d*)[/%?#]")
+            or url:match("^https?://www%.roblox%.com/catalog/([1-9]%d*)$")
+    end
+    local function loadableStateClip(animator,id,isCurrent)
+        if loadedStateClips[id] then return true end
+        local animation=Instance.new("Animation")
+        animation.AnimationId="rbxassetid://"..id
+        local ok,probe=pcall(animator.LoadAnimation,animator,animation)
+        local ready=false
+        if ok and probe then
+            local deadline=os.clock()+3
+            while isCurrent() and probe.Length==0 and os.clock()<deadline do RunService.Heartbeat:Wait() end
+            ready=isCurrent() and probe.Length>0
+            probe:Destroy()
+        end
+        animation:Destroy()
+        if ready then loadedStateClips[id]=true end
+        return ready
+    end
+    local function resolveStateClip(animator,humanoid,id,isCurrent)
+        local clipId=state.emoteClipIds[id]
+        if not clipId then
+            if loadableStateClip(animator,id,isCurrent) then return id end
+            if not isCurrent() then return end
+            local infoOk,info=pcall(function()
+                return game:GetService("MarketplaceService"):GetProductInfoAsync(tonumber(id),Enum.InfoType.Asset)
+            end)
+            if not isCurrent() or not infoOk or not info or info.AssetTypeId~=Enum.AssetType.EmoteAnimation.Value then return end
+        end
+        if humanoid.RigType==Enum.HumanoidRigType.R6 then return nil,"requires R15" end
+        if not clipId then
+            local ok,asset=pcall(function() return game:GetService("InsertService"):LoadAsset(tonumber(id)) end)
+            if not ok or not asset then return nil,"play this emote once, then Apply" end
+            -- Inspect the permitted emote asset without parenting it or running its contents.
+            local animation=asset:IsA("Animation") and asset or asset:FindFirstChildWhichIsA("Animation",true)
+            clipId=animation and stateAssetId(animation.AnimationId)
+            asset:Destroy()
+        end
+        if isCurrent() and clipId and loadableStateClip(animator,clipId,isCurrent) then
+            state.emoteClipIds[id]=clipId
+            return clipId
+        end
+    end
+    local function applyStateTrackSettings(animationTrack)
+        local applied=stateOriginals[animationTrack.Animation]
+        if not applied then return end
+        animationTrack.Looped=applied.slot.key~="Jump"
+        animationTrack:AdjustSpeed(tonumber(state.emoteStateSpeeds[applied.slot.key]) or 1)
+    end
+    local function bindStateAnimator(animator)
+        if boundAnimator==animator then return end
+        if stateTrackConnection then stateTrackConnection:Disconnect(); stateTrackConnection=nil end
+        boundAnimator=animator
+        table.clear(loadedStateClips)
+        if animator then stateTrackConnection=animator.AnimationPlayed:Connect(applyStateTrackSettings) end
+    end
     local function restoreStates()
-        for animation,id in pairs(stateOriginals) do if animation and animation.Parent then animation.AnimationId=id end end; table.clear(stateOriginals)
+        stateRevision+=1
+        bindStateAnimator(nil)
+        for animation,applied in pairs(stateOriginals) do
+            if animation.Parent then animation.AnimationId=applied.original end
+        end
+        table.clear(stateOriginals)
     end
     local function applyStates()
-        restoreStates(); if not state.emotePresetEnabled then return end
-        local animate=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Animate"); if not animate then statesStatus.Text="Animate script unavailable"; return end
-        local applied=0
+        if not state.emotePresetEnabled then
+            restoreStates()
+            statesStatus.Text="Custom states ready"
+            return
+        end
+        stateRevision+=1
+        local revision=stateRevision
+        local character=LocalPlayer.Character
+        local animate=character and character:FindFirstChild("Animate")
+        local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+        local animator=humanoid and humanoid:FindFirstChildOfClass("Animator")
+        if not animate or not animator then statesStatus.Text="Character animations unavailable"; return end
+        bindStateAnimator(animator)
+        local function isCurrent()
+            return revision==stateRevision and screenGui.Parent and character==LocalPlayer.Character and animator.Parent==humanoid
+        end
+        local entries,requests={},{}
+        local remaining=0
         for _,slot in ipairs(animationSlots) do
-            local id=state.emoteStateAnimations[slot.key]
-            if id and tostring(id)~="" then
+            local value=state.emoteStateAnimations[slot.key]
+            if value and value~="" then
+                local id=stateAssetId(value)
                 local animation=findStateAnimation(animate,slot)
-                if animation then
-                    stateOriginals[animation]=animation.AnimationId
-                    animation.AnimationId="rbxassetid://"..tostring(id)
-                    applied+=1
+                table.insert(entries,{slot=slot,id=id,animation=animation})
+                if animation and id and not requests[id] then
+                    requests[id]={}
+                    remaining+=1
                 end
             end
         end
-        statesStatus.Text=applied>0 and ("State animations applied: "..applied) or "No matching animation slots"
-    end
-    local function bindStateSpeeds(character)
-        local humanoid=character and character:FindFirstChildOfClass("Humanoid")
-        local animator=humanoid and (humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator",3))
-        if animator then track(animator.AnimationPlayed:Connect(function(animationTrack)
-            local id=animationTrack.Animation and animationTrack.Animation.AnimationId:match("(%d+)")
-            for stateName,stateId in pairs(state.emoteStateAnimations) do
-                if id and tostring(stateId)==id then pcall(function() animationTrack:AdjustSpeed(tonumber(state.emoteStateSpeeds[stateName]) or 1) end); break end
+        local function commit()
+            if not isCurrent() then return end
+            local resolved,failed={},{}
+            local appliedCount=0
+            for _,entry in ipairs(entries) do
+                local result=requests[entry.id]
+                if result and result.clipId and entry.animation and entry.animation.Parent then
+                    resolved[entry.animation]=true
+                    local previous=stateOriginals[entry.animation]
+                    entry.original=previous and previous.original or entry.animation.AnimationId
+                    stateOriginals[entry.animation]=entry
+                    local contentId="rbxassetid://"..result.clipId
+                    if entry.animation.AnimationId~=contentId then entry.animation.AnimationId=contentId end
+                    appliedCount+=1
+                else
+                    local label=entry.slot.label or entry.slot.key
+                    table.insert(failed,result and result.reason and (label.." ("..result.reason..")") or label)
+                end
             end
-        end)) end
+            for animation,applied in pairs(stateOriginals) do
+                if not resolved[animation] then
+                    if animation.Parent then animation.AnimationId=applied.original end
+                    stateOriginals[animation]=nil
+                end
+            end
+            if #entries==0 then statesStatus.Text="Set an animation or emote ID to apply a state"; return end
+            statesStatus.Text="State animations applied: "..appliedCount
+            if #failed>0 then statesStatus.Text..=" | Using defaults for "..table.concat(failed,", ") end
+        end
+        if remaining==0 then commit(); return end
+        statesStatus.Text="Checking state animations…"
+        for id,result in pairs(requests) do
+            task.defer(function()
+                if isCurrent() then
+                    local ok,clipId,reason=pcall(resolveStateClip,animator,humanoid,id,isCurrent)
+                    if ok then result.clipId,result.reason=clipId,reason end
+                end
+                remaining-=1
+                if remaining==0 then commit() end
+            end)
+        end
     end
     local function loadStateValues(preset)
         state.emoteStateAnimations=table.clone(preset.animations or {})
@@ -10206,14 +10327,14 @@ state.initializeEmoteStudio=function(api)
             stateSpeedBox.Text=string.format("%.1f",state.emoteStateSpeeds[stateName]); saveGlobalEmoteFavorites()
         end)
         local row=rowFrame(nextOrder(),28)
-        local idBox=styledBox(row,{Size=UDim2.new(1,-52,0,26),Text="",PlaceholderText="Paste "..displayName.." ID..."})
+        local idBox=styledBox(row,{Size=UDim2.new(1,-52,0,26),Text="",PlaceholderText="Animation or emote ID"})
         local setButton=create("TextButton",{Size=UDim2.new(0,46,0,26),Position=UDim2.new(1,-46,0,0),BackgroundColor3=Color3.fromRGB(48,105,62),BorderSizePixel=0,
             Text="Set",TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=row})
         create("UICorner",{CornerRadius=UDim.new(0,5),Parent=setButton})
         setButton.MouseButton1Click:Connect(function()
-            local id=tonumber(idBox.Text:match("(%d+)") or "")
+            local id=stateAssetId(idBox.Text)
             if not id then idBox.Text="Invalid ID"; return end
-            state.emoteStateAnimations[stateName]=tostring(id); label.Text=displayName..": "..id; idBox.Text=""; saveGlobalEmoteFavorites(); applyStates()
+            state.emoteStateAnimations[stateName]=id; label.Text=displayName..": "..id; idBox.Text=""; saveGlobalEmoteFavorites(); applyStates()
         end)
     end
     speedControl(currentSection)
@@ -10259,13 +10380,17 @@ state.initializeEmoteStudio=function(api)
         end
         loadStateValues(preset)
         setPresetAnimationsEnabled(true,true)
-        notifyLucid(selectedPreset,statesStatus.Text,Color3.fromRGB(75,210,120))
+        notifyLucid(selectedPreset,"State preset selected",Color3.fromRGB(75,210,120))
     end)
     smallButton(currentSection,"Advanced / Sync Tools",function() state.emoteModuleTabs.set("Legacy") end,Color3.fromRGB(65,52,95))
     speedControl(state.emoteModuleTabs.favorites,true,state.emoteModuleTabs.favoriteStopRow)
-    if LocalPlayer.Character then bindStateSpeeds(LocalPlayer.Character) end
+    track(LocalPlayer.CharacterRemoving:Connect(restoreStates))
     track(LocalPlayer.CharacterAdded:Connect(function(character)
-        task.defer(bindStateSpeeds,character); if state.emotePresetEnabled then task.delay(1,applyStates) end
+        if not state.emotePresetEnabled then return end
+        local humanoid=character:WaitForChild("Humanoid",5)
+        if humanoid then humanoid:WaitForChild("Animator",5) end
+        character:WaitForChild("Animate",5)
+        if screenGui.Parent and character==LocalPlayer.Character and state.emotePresetEnabled then applyStates() end
     end))
     addCleanup(restoreStates)
 end
@@ -14058,7 +14183,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.81 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.83 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -14650,7 +14775,7 @@ state.initializeCommandConsole=function()
     local function isInterfaceRefreshCommand(raw)
         return raw:lower():match("^!?reload%s+lucid%.exe$")~=nil
     end
-    local function resolveOpenTarget(argument)
+    local function resolveTabTarget(argument)
         local raw=argument:lower():match("^%s*(.-)%s*$")
         local detachedTab=raw:match("^(.-)%.d$")
         local normalTab=raw:match("^(.-)%.exe$")
@@ -14777,6 +14902,7 @@ state.initializeCommandConsole=function()
             {command="!loopgoto <player>",description="Continuously follow a player"},
             {command="!migraine",description="Apply Migraine Comfort lighting"},
             {command="!open <section>",description="In chat, use open emotes.exe for a tab or open emotes.d to detach it"},
+            {command="!close <section>",description="Use close emotes.exe to collapse a tab or close emotes.d to close its detached window"},
             {command="!pin emotes.d",description="Detach and pin a tab by name, such as emotes.d or waypoints.d"},
             {command="!panel",description="Show or hide the main Lucid panel"},
             {command="!reload lucid.exe",description="Refresh the running Lucid interface"},
@@ -15103,8 +15229,19 @@ state.initializeCommandConsole=function()
             if unloadDex then unloadDex(); finish(true,"Unloading Dex++ Explorer")
             else finish(false,"Dex++ unload unavailable") end
             return
+        elseif command=="close" then
+            local target,meta,mode=resolveTabTarget(rest)
+            if not target then finish(false,"Unknown tab. Try close emotes.d or close emotes.exe"); return end
+            if meta then
+                if meta.body.Parent~=meta.wrapper then meta.setDetached(false) end
+                if mode~="detached" then meta.setOpen(false) end
+            elseif state.mainNavigation.active==target then
+                mainFrame.Visible=false
+            end
+            finish(true,mode=="detached" and ("Closed detached "..target) or ("Closed "..target))
+            return
         elseif command=="open" or command=="pin" then
-            local target,meta,mode=resolveOpenTarget(rest)
+            local target,meta,mode=resolveTabTarget(rest)
             if command=="pin" and mode~="detached" then
                 finish(false,"Use pin <tab>.d, for example pin emotes.d")
                 return
@@ -15317,13 +15454,14 @@ state.initializeCommandConsole=function()
         if token=="" then return false end
         if token=="reload" then return isInterfaceRefreshCommand(raw) end
         if token=="pin" then
-            local target,_,mode=resolveOpenTarget(rest)
+            local target,_,mode=resolveTabTarget(rest)
             return first:lower()=="pin" and target~=nil and mode=="detached"
         end
-        if (shortCommandAliases[token] or token)=="open" and prefix~="!" then
+        local tabCommand=shortCommandAliases[token] or token
+        if (tabCommand=="open" or tabCommand=="close") and prefix~="!" then
             local verb=first:lower()
-            if verb~="open" and verb~="op" then return false end
-            local target,_,mode=resolveOpenTarget(rest)
+            if verb~="open" and verb~="op" and verb~="close" then return false end
+            local target,_,mode=resolveTabTarget(rest)
             return target~=nil and mode~=nil
         end
         if chatAliases[token] then return true end
@@ -15895,7 +16033,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.81] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.83] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.81] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.83] Loaded, but this executor does not expose queue_on_teleport")
 end
