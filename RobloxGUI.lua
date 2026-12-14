@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.64
+--// Lucid Panel v6.0.70
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -60,13 +60,33 @@ local cleanupActions = {}
 local detachableWindows = {}
 local create
 local track
+local state
 
 local function registerDetachableWindow(window, isPinned, isDetached, setPinned, setDetached)
-    table.insert(detachableWindows, {window=window, isPinned=isPinned, isDetached=isDetached,
-        setPinned=setPinned,setDetached=setDetached})
+    local entry={window=window, defaultSize=window.Size, expandedHeight=window.Size.Y.Offset,
+        isPinned=isPinned, isDetached=isDetached,
+        setPinned=setPinned,setDetached=setDetached}
+    state.detachedWindowLayout.restore(entry)
+    table.insert(detachableWindows,entry)
+    local function fit()
+        task.defer(state.fitWindowToViewport,window,true)
+    end
+    track(window:GetPropertyChangedSignal("Visible"):Connect(fit))
+    track(window:GetPropertyChangedSignal("Position"):Connect(function()
+        fit()
+        state.detachedWindowLayout.scheduleSave()
+    end))
+    track(window:GetPropertyChangedSignal("Size"):Connect(function()
+        if window.Size.Y.Offset>36 then entry.expandedHeight=window.Size.Y.Offset end
+        fit()
+        state.detachedWindowLayout.scheduleSave()
+    end))
+    track(window.Parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
 end
 
 local function makeResizableWindow(window, minimumWidth, minimumHeight)
+    window:SetAttribute("LucidMinimumWidth",minimumWidth)
+    window:SetAttribute("LucidMinimumHeight",minimumHeight)
     local handle=create("TextButton",{Name="ResizeHandle",Size=UDim2.new(0,20,0,20),
         Position=UDim2.new(1,-20,1,-20),BackgroundTransparency=1,BorderSizePixel=0,
         Text="◢",TextColor3=Color3.fromRGB(155,135,205),TextSize=16,
@@ -74,6 +94,7 @@ local function makeResizableWindow(window, minimumWidth, minimumHeight)
     local resizing=false
     local startPointer=nil
     local startSize=nil
+    local startScale=1
     local resizeInput=nil
     local function pointerPosition()
         if resizeInput and resizeInput.UserInputType==Enum.UserInputType.Touch then
@@ -83,16 +104,23 @@ local function makeResizableWindow(window, minimumWidth, minimumHeight)
     end
     handle.InputBegan:Connect(function(input)
         if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-            resizeInput=input; startPointer=pointerPosition(); startSize=window.AbsoluteSize; resizing=true
+            resizeInput=input
+            startPointer=pointerPosition()
+            startSize=Vector2.new(window.Size.X.Offset,window.Size.Y.Offset)
+            local scale=window:FindFirstChildOfClass("UIScale")
+            startScale=scale and math.max(0.001,scale.Scale) or 1
+            resizing=true
         end
     end)
     track(UserInputService.InputChanged:Connect(function(input)
         if resizing and startPointer and startSize
             and (input==resizeInput or input.UserInputType==Enum.UserInputType.MouseMovement
                 or input.UserInputType==Enum.UserInputType.Touch) then
-            local delta=pointerPosition()-startPointer
-            window.Size=UDim2.new(0,math.max(minimumWidth or 220,startSize.X+delta.X),
-                0,math.max(minimumHeight or 150,startSize.Y+delta.Y))
+            local delta=(pointerPosition()-startPointer)/startScale
+            local area=window.Parent.AbsoluteSize
+            window.Size=UDim2.fromOffset(
+                math.clamp(startSize.X+delta.X,minimumWidth,math.max(minimumWidth,area.X-12)),
+                math.clamp(startSize.Y+delta.Y,minimumHeight,math.max(minimumHeight,area.Y-12)))
         end
     end))
     track(UserInputService.InputEnded:Connect(function(input)
@@ -115,7 +143,7 @@ end
 -- ============================================================
 -- STATE
 -- ============================================================
-local state = {
+state = {
     walkspeedLocked    = false,
     walkspeedValue     = 16,
     jumpHeightLocked   = false,
@@ -418,12 +446,152 @@ end
 -- ============================================================
 -- UTILITY: create Instance with properties
 -- ============================================================
+state.fitWindowToViewport=function(window, scaleToFit)
+    local parent=window.Parent
+    if not parent or not window.Visible then return end
+    local area=parent.AbsoluteSize
+    if area.X<=0 or area.Y<=0 then return end
+    local size,position,anchor=window.Size,window.Position,window.AnchorPoint
+    local width=size.X.Scale*area.X+size.X.Offset
+    local height=size.Y.Scale*area.Y+size.Y.Offset
+    local scale=window:FindFirstChildOfClass("UIScale")
+    if scaleToFit and width>0 and height>0 then
+        local factor=math.min(1,math.max(1,area.X-12)/width,math.max(1,area.Y-12)/height)
+        if scale then scale.Scale=factor
+        elseif factor<1 then scale=create("UIScale",{Scale=factor,Parent=window}) end
+    end
+    local factor=scale and scale.Scale or 1
+    width,height=width*factor,height*factor
+    local x=position.X.Scale*area.X+position.X.Offset-width*anchor.X
+    local y=position.Y.Scale*area.Y+position.Y.Offset-height*anchor.Y
+    local fitX=math.clamp(x,0,math.max(0,area.X-width))
+    local fitY=math.clamp(y,0,math.max(0,area.Y-height))
+    if math.abs(fitX-x)>0.01 or math.abs(fitY-y)>0.01 then
+        window.Position=UDim2.new(position.X.Scale,position.X.Offset+fitX-x,
+            position.Y.Scale,position.Y.Offset+fitY-y)
+    end
+end
+
+state.detachedWindowLayout=(function()
+    local path="LucidPanel/detached_windows.json"
+    local layoutKeys={"xScale","xOffset","yScale","yOffset","width","height"}
+    local savedLayouts
+    local lastChange=0
+    local queued,closed=false,false
+    local saveDelay=0.4
+
+    local function isFinite(value)
+        return type(value)=="number" and value==value and math.abs(value)<math.huge
+    end
+    local function hasPosition(layout)
+        return isFinite(layout.xScale) and isFinite(layout.xOffset)
+            and isFinite(layout.yScale) and isFinite(layout.yOffset)
+    end
+    local function hasSize(layout)
+        return isFinite(layout.width) and isFinite(layout.height) and layout.width>0 and layout.height>0
+    end
+    local function read()
+        if savedLayouts then return savedLayouts end
+        savedLayouts={}
+        if not readfile then return savedLayouts end
+        local ok,data=pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+        if ok and type(data)=="table" and type(data.windows)=="table" then
+            for name,layout in pairs(data.windows) do
+                if type(name)=="string" and type(layout)=="table" and hasPosition(layout) and hasSize(layout) then
+                    savedLayouts[name]=layout
+                end
+            end
+        end
+        return savedLayouts
+    end
+    local function capture(entry)
+        local position,size=entry.window.Position,entry.window.Size
+        return {xScale=position.X.Scale,xOffset=position.X.Offset,
+            yScale=position.Y.Scale,yOffset=position.Y.Offset,width=size.X.Offset,
+            height=size.Y.Offset>36 and size.Y.Offset or entry.expandedHeight}
+    end
+    local function apply(entry,layout)
+        local window=entry.window
+        if hasPosition(layout) then
+            window.Position=UDim2.new(layout.xScale,layout.xOffset,layout.yScale,layout.yOffset)
+        end
+        if hasSize(layout) then
+            local minWidth=window:GetAttribute("LucidMinimumWidth") or entry.defaultSize.X.Offset
+            local minHeight=window:GetAttribute("LucidMinimumHeight") or entry.defaultSize.Y.Offset
+            local height=layout.height<=36 and entry.defaultSize.Y.Offset or layout.height
+            entry.expandedHeight=math.max(minHeight,height)
+            window.Size=UDim2.fromOffset(math.max(minWidth,layout.width),
+                window.Size.Y.Offset<=36 and window.Size.Y.Offset or entry.expandedHeight)
+        end
+    end
+    local function flush()
+        if not writefile then return end
+        local layouts=table.clone(read())
+        local changed={}
+        for _,entry in ipairs(detachableWindows) do
+            local layout=capture(entry)
+            for _,key in ipairs(layoutKeys) do
+                if layout[key]~=entry.layoutBaseline[key] then
+                    layouts[entry.window.Name]=layout
+                    changed[entry]=layout
+                    break
+                end
+            end
+        end
+        if next(changed)==nil then return end
+        pcall(function() if makefolder and (not isfolder or not isfolder("LucidPanel")) then makefolder("LucidPanel") end end)
+        local ok=pcall(function() writefile(path,HttpService:JSONEncode({windows=layouts})) end)
+        if ok then
+            savedLayouts=layouts
+            for entry,layout in pairs(changed) do entry.layoutBaseline=layout end
+        end
+    end
+    local function saveWhenSettled()
+        if closed then return end
+        local remaining=saveDelay-(os.clock()-lastChange)
+        if remaining>0 then
+            task.delay(remaining,saveWhenSettled)
+            return
+        end
+        queued=false
+        flush()
+    end
+    return {
+        restore=function(entry)
+            local layout=read()[entry.window.Name]
+            if layout then apply(entry,layout) end
+            entry.layoutBaseline=capture(entry)
+        end,
+        apply=apply,
+        hasSaved=function(name) return read()[name]~=nil end,
+        scheduleSave=function()
+            if closed or not writefile then return end
+            lastChange=os.clock()
+            if queued then return end
+            queued=true
+            task.delay(saveDelay,saveWhenSettled)
+        end,
+        close=function()
+            if closed then return end
+            closed=true
+            flush()
+        end,
+    }
+end)()
+
 create = function(className, props)
     local inst = Instance.new(className)
     for k, v in pairs(props) do
         if k ~= "Parent" then
             inst[k] = v
         end
+    end
+    -- A fixed single-line caption should stay within its control even when its
+    -- text is replaced later. Wrapped reports and editable fields keep their layout.
+    if (className=="TextLabel" or className=="TextButton") and props.TextTruncate==nil
+        and not inst.TextWrapped and not inst.TextScaled
+        and inst.AutomaticSize~=Enum.AutomaticSize.X and inst.AutomaticSize~=Enum.AutomaticSize.XY then
+        inst.TextTruncate=Enum.TextTruncate.AtEnd
     end
     if props.Parent then
         inst.Parent = props.Parent
@@ -500,6 +668,12 @@ create("UICorner", { CornerRadius = UDim.new(0, 10), Parent = mainFrame })
 
 -- Fit the fixed-size panel on smaller phone/tablet viewports.
 local panelScale = create("UIScale", { Scale = 1, Parent = mainFrame })
+local function panelLayoutScale(object)
+    local window=object
+    while window.Parent and window.Parent~=screenGui do window=window.Parent end
+    local scale=window:FindFirstChildOfClass("UIScale")
+    return scale and math.max(0.001,scale.Scale) or 1
+end
 local function updatePanelScale()
     local camera = workspace.CurrentCamera
     if not camera then return end
@@ -507,6 +681,7 @@ local function updatePanelScale()
     local panelWidth=math.max(1,mainFrame.Size.X.Offset)
     local panelHeight=math.max(1,mainFrame.Size.Y.Offset)
     panelScale.Scale = math.min(1, viewport.X / (panelWidth+30), viewport.Y / (panelHeight+30))
+    task.defer(state.fitWindowToViewport,mainFrame,false)
 end
 updatePanelScale()
 if workspace.CurrentCamera then
@@ -563,16 +738,18 @@ track(UserInputService.InputEnded:Connect(function(input)
 end))
 
 state.mainTitle=create("TextLabel", {
-    Size                   = UDim2.new(1, -10, 1, 0),
+    Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.64",
+    Text                   = "LUCID PANEL  •  v6.0.70",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
+    TextScaled             = true,
     Font                   = Enum.Font.GothamBold,
     TextXAlignment         = Enum.TextXAlignment.Left,
     Parent                 = titleBar,
 })
+create("UITextSizeConstraint",{MaxTextSize=16,Parent=state.mainTitle})
 
 -- Minimize button
 local minimized = false
@@ -599,6 +776,7 @@ local reloadBtn = create("TextButton", {
 })
 create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = reloadBtn })
 reloadBtn.MouseButton1Click:Connect(function()
+    state.detachedWindowLayout.close()
     screenGui:Destroy()
     task.defer(function()
         loadstring(game:HttpGet(SCRIPT_URL))()
@@ -620,6 +798,7 @@ local closeBtn = create("TextButton", {
 })
 create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = closeBtn })
 closeBtn.MouseButton1Click:Connect(function()
+    state.detachedWindowLayout.close()
     screenGui:Destroy()
 end)
 
@@ -628,11 +807,13 @@ end)
 -- ============================================================
 local content = create("ScrollingFrame", {
     Name                      = "Content",
-    Size                      = UDim2.new(1, -20, 1, -46),
+    Size                      = UDim2.new(1, -20, 1, -62),
     Position                  = UDim2.new(0, 10, 0, 40),
     BackgroundTransparency    = 1,
     BorderSizePixel           = 0,
     ScrollBarThickness        = 4,
+    ScrollingDirection        = Enum.ScrollingDirection.Y,
+    VerticalScrollBarInset    = Enum.ScrollBarInset.Always,
     ScrollBarImageColor3      = Color3.fromRGB(90, 60, 180),
     CanvasSize                = UDim2.new(0, 0, 0, 0), -- auto-sized below
     AutomaticCanvasSize       = Enum.AutomaticSize.Y,
@@ -640,6 +821,12 @@ local content = create("ScrollingFrame", {
 })
 local mainExpandedSize=mainFrame.Size
 local mainResizeHandle=makeResizableWindow(mainFrame,270,180)
+track(mainFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+    task.defer(state.fitWindowToViewport,mainFrame,false)
+end))
+track(mainFrame:GetPropertyChangedSignal("Position"):Connect(function()
+    task.defer(state.fitWindowToViewport,mainFrame,false)
+end))
 track(mainFrame:GetPropertyChangedSignal("Size"):Connect(function()
     if not minimized then mainExpandedSize=mainFrame.Size end
     updatePanelScale()
@@ -678,18 +865,23 @@ local function createCategory(name, order, openByDefault)
         Padding = UDim.new(0, 7),
         Parent = wrapper,
     })
-    local header = create("TextButton", {
+    local headerRow = create("Frame", {
         Size = UDim2.new(1, 0, 0, 32),
         BackgroundColor3 = Color3.fromRGB(38, 34, 56),
         BorderSizePixel = 0,
+        LayoutOrder = 0,
+        Parent = wrapper,
+    })
+    create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = headerRow })
+    local header = create("TextButton", {
+        Size = UDim2.new(1, -34, 1, 0),
+        BackgroundTransparency = 1,
         TextColor3 = Color3.fromRGB(205, 190, 255),
         TextSize = 14,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
-        LayoutOrder = 0,
-        Parent = wrapper,
+        Parent = headerRow,
     })
-    create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = header })
     create("UIPadding", { PaddingLeft = UDim.new(0, 10), Parent = header })
     local body = create("Frame", {
         Name = "Body",
@@ -715,7 +907,7 @@ local function createCategory(name, order, openByDefault)
         Size=UDim2.new(0,26,0,24), Position=UDim2.new(1,-30,0,4),
         BackgroundColor3=Color3.fromRGB(62,52,88), BorderSizePixel=0,
         Text="D", TextColor3=Color3.fromRGB(215,200,245), TextSize=10,
-        Font=Enum.Font.GothamBold, ZIndex=5, Parent=header,
+        Font=Enum.Font.GothamBold, ZIndex=5, Parent=headerRow,
     })
     create("UICorner", { CornerRadius=UDim.new(0,5), Parent=detachButton })
     local dock = create("Frame", {
@@ -729,9 +921,10 @@ local function createCategory(name, order, openByDefault)
     create("UIStroke", { Color=Color3.fromRGB(115,85,190), Thickness=1.3, Parent=dock })
     local dockTitle=create("TextLabel", {
         Size=UDim2.new(1,-116,0,34), Position=UDim2.new(0,10,0,0), BackgroundTransparency=1,
-        Text=name, TextColor3=Color3.fromRGB(210,190,255), TextSize=13,
+        Text=name, TextColor3=Color3.fromRGB(210,190,255), TextSize=13,TextScaled=true,
         Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left, Parent=dock,
     })
+    create("UITextSizeConstraint",{MaxTextSize=13,Parent=dockTitle})
     if name=="Emotes" then
         dockTitle.Active=true
         local dragInput,startPosition,startWindow=nil,nil,nil
@@ -766,11 +959,12 @@ local function createCategory(name, order, openByDefault)
     create("UICorner", { CornerRadius=UDim.new(0,6), Parent=attachButton })
     create("UICorner", { CornerRadius=UDim.new(0,6), Parent=collapseDockButton })
     local dockContent=create("ScrollingFrame", {
-        Size=UDim2.new(1,-16,1,-44), Position=UDim2.new(0,8,0,38),
+        Size=UDim2.new(1,-16,1,-60), Position=UDim2.new(0,8,0,38),
         BackgroundTransparency=1, BorderSizePixel=0, ScrollBarThickness=3,
+        ScrollingDirection=Enum.ScrollingDirection.Y,VerticalScrollBarInset=Enum.ScrollBarInset.Always,
         AutomaticCanvasSize=Enum.AutomaticSize.Y, CanvasSize=UDim2.new(), Parent=dock,
     })
-    makeResizableWindow(dock,220,120)
+    local dockResize=makeResizableWindow(dock,220,120)
 
     local function refresh()
         header.Text = detached and ("[]  "..name) or ((open and "v  " or ">  ") .. name)
@@ -807,6 +1001,7 @@ local function createCategory(name, order, openByDefault)
     collapseDockButton.MouseButton1Click:Connect(function()
         dockExpanded=not dockExpanded
         dockContent.Visible=dockExpanded
+        dockResize.Visible=dockExpanded
         dock.Size=dockExpanded and expandedSize or UDim2.new(0,expandedSize.X.Offset,0,34)
         collapseDockButton.Text=dockExpanded and "-" or "+"
     end)
@@ -821,7 +1016,7 @@ local function createCategory(name, order, openByDefault)
         dock = dock,
         revealDock = function()
             if not dockExpanded then dock.Size=expandedSize end
-            dockExpanded=true; dockContent.Visible=true
+            dockExpanded=true; dockContent.Visible=true; dockResize.Visible=true
             collapseDockButton.Text="-"; dock.Visible=true
         end,
         setDetached = setDetached,
@@ -1478,11 +1673,12 @@ local registerFavorite = (function()
         TextSize=14,Font=Enum.Font.GothamBold,Parent=dock})
     create("UICorner",{CornerRadius=UDim.new(0,6),Parent=dockCollapse})
     local dockContent=create("ScrollingFrame", {
-        Size=UDim2.new(1,-16,1,-44), Position=UDim2.new(0,8,0,38), BackgroundTransparency=1,
+        Size=UDim2.new(1,-16,1,-60), Position=UDim2.new(0,8,0,38), BackgroundTransparency=1,
         BorderSizePixel=0, ScrollBarThickness=3, AutomaticCanvasSize=Enum.AutomaticSize.Y,
+        ScrollingDirection=Enum.ScrollingDirection.Y,VerticalScrollBarInset=Enum.ScrollBarInset.Always,
         CanvasSize=UDim2.new(), Parent=dock,
     })
-    makeResizableWindow(dock,210,120)
+    local dockResize=makeResizableWindow(dock,210,120)
 
     local detached=false
     local favoriteCount=0
@@ -1502,9 +1698,12 @@ local registerFavorite = (function()
     attachButton.MouseButton1Click:Connect(function() setDetached(false) end)
     addCleanup(function() setDetached(false) end)
     local dockExpanded=true
+    local expandedSize=dock.Size
     dockCollapse.MouseButton1Click:Connect(function()
+        if dockExpanded then expandedSize=dock.Size end
         dockExpanded=not dockExpanded; dockContent.Visible=dockExpanded
-        dock.Size=dockExpanded and UDim2.new(0,250,0,300) or UDim2.new(0,250,0,34)
+        dockResize.Visible=dockExpanded
+        dock.Size=dockExpanded and expandedSize or UDim2.fromOffset(expandedSize.X.Offset,34)
         dockCollapse.Text=dockExpanded and "-" or "+"
     end)
     registerDetachableWindow(dock,function() return pinned end,function() return detached end,setPinned,setDetached)
@@ -1548,7 +1747,7 @@ local registerFavorite = (function()
             local slotWidth=caption.AbsoluteSize.X
             local textWidth=math.min(slotWidth,caption.TextBounds.X)
             local textEnd=isButton and (slotWidth+textWidth)*0.5 or textWidth
-            star.Position=UDim2.new(0,captionLeft+math.ceil(textEnd)+starGap,0.5,-12)
+            star.Position=UDim2.new(0,captionLeft+math.ceil(textEnd/panelLayoutScale(caption))+starGap,0.5,-12)
         end
         refreshStarPosition()
         track(caption:GetPropertyChangedSignal("TextBounds"):Connect(refreshStarPosition))
@@ -1562,18 +1761,22 @@ local registerFavorite = (function()
             if starred then
                 favoriteCount=favoriteCount+1
                 emptyLabel.Visible=false
-                favoriteEntry=create("TextButton", {
-                    Size=UDim2.new(1,0,0,28), BackgroundColor3=Color3.fromRGB(48,42,68),
-                    BorderSizePixel=0, Text="★  "..label, TextColor3=Color3.fromRGB(245,230,170),
-                    TextSize=11, Font=Enum.Font.GothamSemibold, LayoutOrder=favoriteCount,
-                    Parent=favoritesList,
+                favoriteEntry=create("Frame",{
+                    Size=UDim2.new(1,0,0,28),BackgroundTransparency=1,
+                    LayoutOrder=favoriteCount,Parent=favoritesList,
                 })
-                create("UICorner", { CornerRadius=UDim.new(0,6), Parent=favoriteEntry })
+                local favoriteButton=create("TextButton", {
+                    Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.fromRGB(48,42,68),
+                    BorderSizePixel=0, Text="★  "..label, TextColor3=Color3.fromRGB(245,230,170),
+                    TextSize=11, Font=Enum.Font.GothamSemibold, Parent=favoriteEntry,
+                })
+                create("UICorner", { CornerRadius=UDim.new(0,6), Parent=favoriteButton })
+                create("UIPadding",{PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,28),Parent=favoriteButton})
                 favoriteCheck=create("TextLabel",{Size=UDim2.new(0,24,1,0),Position=UDim2.new(1,-28,0,0),
                     BackgroundTransparency=1,Text="✓",TextColor3=Color3.fromRGB(75,225,120),
                     TextSize=17,Font=Enum.Font.GothamBold,ZIndex=3,Visible=activeFeatures[label]==true,
                     Parent=favoriteEntry})
-                favoriteEntry.MouseButton1Click:Connect(function()
+                favoriteButton.MouseButton1Click:Connect(function()
                     -- Run after the GUI click releases so mouse-lock/shift-lock
                     -- input state is identical to using the original control.
                     task.defer(trigger)
@@ -2552,8 +2755,8 @@ createToggle("Enable Anti-Fling", nextOrder(), false, function(on)
     state.antiFlingEnabled = on
 end)
 local flingSettingsRow=rowFrame(nextOrder(),30)
-local flingLinearBox=styledBox(flingSettingsRow,{Size=UDim2.new(0,112,0,24),Text="250",PlaceholderText="Linear limit"})
-local flingAngularBox=styledBox(flingSettingsRow,{Size=UDim2.new(0,112,0,24),Position=UDim2.new(1,-112,0,0),Text="100",PlaceholderText="Angular limit"})
+local flingLinearBox=styledBox(flingSettingsRow,{Size=UDim2.new(0.5,-4,0,24),Text="250",PlaceholderText="Linear limit"})
+local flingAngularBox=styledBox(flingSettingsRow,{Size=UDim2.new(0.5,-4,0,24),Position=UDim2.new(0.5,4,0,0),Text="100",PlaceholderText="Angular limit"})
 flingLinearBox.FocusLost:Connect(function()
     state.antiFlingLinear=math.clamp(tonumber(flingLinearBox.Text) or state.antiFlingLinear,25,1000)
     flingLinearBox.Text=tostring(state.antiFlingLinear)
@@ -2578,6 +2781,7 @@ createToggle("Use Air Walk Platform", nextOrder(), false, function(on)
 end)
 create("TextLabel", {Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,
     Text="Platform gives you a solid floor. With Noclip on, Air Walk holds your height above the visible platform. E/Q changes height.",
+    AutomaticSize=Enum.AutomaticSize.Y,
     TextColor3=Color3.fromRGB(165,180,195),TextSize=10,Font=Enum.Font.Gotham,
     TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,LayoutOrder=nextOrder(),Parent=currentSection})
 
@@ -2908,12 +3112,12 @@ useCategory("Lighting")
 sectionLabel("Fog End", nextOrder())
 local fogRow = rowFrame(nextOrder(), 30)
 local fogBox = styledBox(fogRow, {
-    Size = UDim2.new(0, 105, 0, 24), Position = UDim2.new(0, 0, 0.5, -12),
+    Size = UDim2.new(0.4, -4, 0, 24), Position = UDim2.new(0, 0, 0.5, -12),
     Text = tostring(Lighting.FogEnd), PlaceholderText = "FogEnd value",
 })
 local function lightingButton(parent, text, x, width, color)
     local button = create("TextButton", {
-        Size = UDim2.new(0, width, 0, 24), Position = UDim2.new(0, x, 0.5, -12),
+        Size = UDim2.new(width, -4, 0, 24), Position = UDim2.new(x, x==0 and 0 or 4, 0.5, -12),
         BackgroundColor3 = color, BorderSizePixel = 0, Text = text,
         TextColor3 = Color3.fromRGB(240, 235, 255), TextSize = 11,
         Font = Enum.Font.GothamSemibold, Parent = parent,
@@ -2921,8 +3125,8 @@ local function lightingButton(parent, text, x, width, color)
     create("UICorner", { CornerRadius = UDim.new(0, 5), Parent = button })
     return button
 end
-local applyFogBtn = lightingButton(fogRow, "Apply", 113, 70, Color3.fromRGB(75, 50, 160))
-local resetFogBtn = lightingButton(fogRow, "Reset", 191, 70, Color3.fromRGB(55, 50, 75))
+local applyFogBtn = lightingButton(fogRow, "Apply", 0.4, 0.3, Color3.fromRGB(75, 50, 160))
+local resetFogBtn = lightingButton(fogRow, "Reset", 0.7, 0.3, Color3.fromRGB(55, 50, 75))
 applyFogBtn.MouseButton1Click:Connect(function()
     local value = tonumber(fogBox.Text)
     if value then
@@ -2964,11 +3168,11 @@ end
 sectionLabel("Night / Clock Time", nextOrder())
 local nightRow = rowFrame(nextOrder(), 30)
 local clockBox = styledBox(nightRow, {
-    Size = UDim2.new(0, 72, 0, 24), Position = UDim2.new(0, 0, 0.5, -12),
+    Size = UDim2.new(0.4, -4, 0, 24), Position = UDim2.new(0, 0, 0.5, -12),
     Text = "0", PlaceholderText = "0-24",
 })
-local applyNightBtn = lightingButton(nightRow, "Apply", 80, 82, Color3.fromRGB(75, 50, 160))
-local resetNightBtn = lightingButton(nightRow, "Reset", 170, 82, Color3.fromRGB(55, 50, 75))
+local applyNightBtn = lightingButton(nightRow, "Apply", 0.4, 0.3, Color3.fromRGB(75, 50, 160))
+local resetNightBtn = lightingButton(nightRow, "Reset", 0.7, 0.3, Color3.fromRGB(55, 50, 75))
 
 applyNightBtn.MouseButton1Click:Connect(function()
     local value = tonumber(clockBox.Text)
@@ -3009,20 +3213,20 @@ end))
 sectionLabel("Player Light", nextOrder())
 local lightRow = rowFrame(nextOrder(), 32)
 create("TextLabel", {
-    Size = UDim2.new(0, 45, 1, 0), BackgroundTransparency = 1,
+    Size = UDim2.new(0.25, -5, 1, 0), BackgroundTransparency = 1,
     Text = "Radius", TextColor3 = Color3.fromRGB(210, 210, 220),
     TextSize = 11, Font = Enum.Font.Gotham, Parent = lightRow,
 })
 local lightRangeBox = styledBox(lightRow, {
-    Size = UDim2.new(0, 48, 0, 24), Position = UDim2.new(0, 48, 0.5, -12), Text = "30",
+    Size = UDim2.new(0.25, -5, 0, 24), Position = UDim2.new(0.25, 0, 0.5, -12), Text = "30",
 })
 create("TextLabel", {
-    Size = UDim2.new(0, 52, 1, 0), Position = UDim2.new(0, 102, 0, 0),
+    Size = UDim2.new(0.28, -5, 1, 0), Position = UDim2.new(0.5, 0, 0, 0),
     BackgroundTransparency = 1, Text = "Intensity", TextColor3 = Color3.fromRGB(210, 210, 220),
     TextSize = 11, Font = Enum.Font.Gotham, Parent = lightRow,
 })
 local lightPowerBox = styledBox(lightRow, {
-    Size = UDim2.new(0, 42, 0, 24), Position = UDim2.new(0, 157, 0.5, -12), Text = "5",
+    Size = UDim2.new(0.22, 0, 0, 24), Position = UDim2.new(0.78, 0, 0.5, -12), Text = "5",
 })
 local function readLightSettings()
     local radius = tonumber(lightRangeBox.Text)
@@ -3033,8 +3237,8 @@ local function readLightSettings()
     lightPowerBox.Text = tostring(state.playerLightPower)
 end
 local lightActions = rowFrame(nextOrder(), 30)
-local applyLightBtn = lightingButton(lightActions, "Apply Light", 0, 128, Color3.fromRGB(75, 50, 160))
-local removeLightBtn = lightingButton(lightActions, "Remove Light", 138, 128, Color3.fromRGB(70, 45, 60))
+local applyLightBtn = lightingButton(lightActions, "Apply Light", 0, 0.5, Color3.fromRGB(75, 50, 160))
+local removeLightBtn = lightingButton(lightActions, "Remove Light", 0.5, 0.5, Color3.fromRGB(70, 45, 60))
 applyLightBtn.MouseButton1Click:Connect(function()
     readLightSettings()
     state.playerLightEnabled = true
@@ -3113,7 +3317,7 @@ create("TextLabel", {
 })
 
 local acBindBtn = create("TextButton", {
-    Size                   = UDim2.new(0, 110, 0, 24),
+    Size                   = UDim2.new(1, -118, 0, 24),
     Position               = UDim2.new(0, 60, 0.5, -12),
     BackgroundColor3       = Color3.fromRGB(55, 50, 80),
     BackgroundTransparency = 0.2,
@@ -3130,7 +3334,7 @@ create("UIStroke", { Color = Color3.fromRGB(90, 60, 180), Thickness = 1, Parent 
 -- Clear bind button
 local acClearBtn = create("TextButton", {
     Size                   = UDim2.new(0, 50, 0, 24),
-    Position               = UDim2.new(0, 178, 0.5, -12),
+    Position               = UDim2.new(1, -50, 0.5, -12),
     BackgroundColor3       = Color3.fromRGB(80, 40, 40),
     BackgroundTransparency = 0.3,
     Text                   = "Clear",
@@ -3530,10 +3734,12 @@ gotoBox.FocusLost:Connect(function(enterPressed)
 end)
 local returnRow=rowFrame(nextOrder(),30)
 local returnButtonWidth=math.min(260,math.max(64,52+#"Return to Previous Position"*6.6))
-local returnButton=create("TextButton",{Size=UDim2.new(0,returnButtonWidth,0,26),Position=UDim2.new(0.5,-returnButtonWidth/2,0,0),BackgroundColor3=Color3.fromRGB(62,52,92),
+local returnButton=create("TextButton",{Size=UDim2.new(1,0,0,26),AnchorPoint=Vector2.new(0.5,0),
+    Position=UDim2.fromScale(0.5,0),BackgroundColor3=Color3.fromRGB(62,52,92),
     BorderSizePixel=0,Text="Return to Previous Position",TextColor3=Color3.fromRGB(235,230,245),
     TextSize=11,Font=Enum.Font.GothamSemibold,Parent=returnRow})
 create("UICorner",{CornerRadius=UDim.new(0,6),Parent=returnButton})
+create("UISizeConstraint",{MaxSize=Vector2.new(returnButtonWidth,26),Parent=returnButton})
 local function returnPreviousPosition()
     local root=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     if root and previousTeleportCFrame then
@@ -4069,52 +4275,58 @@ end)
 -- IY-style player ESP: BoxHandleAdornment per body part plus an always-on-top
 -- name and distance label. Selected mode supports any number of chosen players.
 currentSection=teleportCategory
-local gotoDock=create("Frame",{Name="LucidGotoWindow",Size=UDim2.new(0,285,0,290),
-    Position=UDim2.new(0.5,-460,0.5,-145),BackgroundColor3=Color3.fromRGB(24,22,34),
-    BackgroundTransparency=0.12,BorderSizePixel=0,Active=true,Draggable=true,Visible=false,Parent=screenGui})
-create("UICorner",{CornerRadius=UDim.new(0,9),Parent=gotoDock})
-create("UIStroke",{Color=Color3.fromRGB(115,85,190),Thickness=1.3,Parent=gotoDock})
-create("TextLabel",{Size=UDim2.new(1,-112,0,34),Position=UDim2.new(0,10,0,0),BackgroundTransparency=1,
-    Text="Lucid Go To",TextColor3=Color3.fromRGB(210,190,255),TextSize=14,Font=Enum.Font.GothamBold,
-    TextXAlignment=Enum.TextXAlignment.Left,Parent=gotoDock})
-local gotoPin=false
-local gotoPinButton=create("TextButton",{Size=UDim2.new(0,32,0,26),Position=UDim2.new(1,-104,0,4),
-    BackgroundColor3=Color3.fromRGB(65,58,85),BorderSizePixel=0,Text="Pin",TextColor3=Color3.fromRGB(225,215,235),
-    TextSize=9,Font=Enum.Font.GothamSemibold,Parent=gotoDock})
-local gotoAttachButton=create("TextButton",{Size=UDim2.new(0,28,0,26),Position=UDim2.new(1,-32,0,4),
-    BackgroundColor3=Color3.fromRGB(105,65,75),BorderSizePixel=0,Text="X",TextColor3=Color3.new(1,1,1),
-    TextSize=11,Font=Enum.Font.GothamBold,Parent=gotoDock})
-create("UICorner",{CornerRadius=UDim.new(0,6),Parent=gotoPinButton}); create("UICorner",{CornerRadius=UDim.new(0,6),Parent=gotoAttachButton})
-local gotoCollapseButton=create("TextButton",{Size=UDim2.new(0,28,0,26),Position=UDim2.new(1,-68,0,4),
-    BackgroundColor3=Color3.fromRGB(65,58,85),BorderSizePixel=0,Text="-",TextColor3=Color3.new(1,1,1),
-    TextSize=14,Font=Enum.Font.GothamBold,Parent=gotoDock})
-create("UICorner",{CornerRadius=UDim.new(0,6),Parent=gotoCollapseButton})
-local gotoDockContent=create("ScrollingFrame",{Size=UDim2.new(1,-16,1,-44),Position=UDim2.new(0,8,0,38),
-    BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,AutomaticCanvasSize=Enum.AutomaticSize.Y,
-    CanvasSize=UDim2.new(),Parent=gotoDock})
-makeResizableWindow(gotoDock,235,140)
-local gotoDetached=false
-local function setGotoDetached(value)
-    gotoDetached=value
-    gotoTools.Parent=value and gotoDockContent or gotoAttachedHost
-    gotoDock.Visible=value
-    detachGotoButton.Text=value and "Go To Detached" or "Detach Go To Window"
+do
+    local gotoDock=create("Frame",{Name="LucidGotoWindow",Size=UDim2.new(0,285,0,290),
+        Position=UDim2.new(0.5,-460,0.5,-145),BackgroundColor3=Color3.fromRGB(24,22,34),
+        BackgroundTransparency=0.12,BorderSizePixel=0,Active=true,Draggable=true,Visible=false,Parent=screenGui})
+    create("UICorner",{CornerRadius=UDim.new(0,9),Parent=gotoDock})
+    create("UIStroke",{Color=Color3.fromRGB(115,85,190),Thickness=1.3,Parent=gotoDock})
+    create("TextLabel",{Size=UDim2.new(1,-112,0,34),Position=UDim2.new(0,10,0,0),BackgroundTransparency=1,
+        Text="Lucid Go To",TextColor3=Color3.fromRGB(210,190,255),TextSize=14,Font=Enum.Font.GothamBold,
+        TextXAlignment=Enum.TextXAlignment.Left,Parent=gotoDock})
+    local gotoPin=false
+    local gotoPinButton=create("TextButton",{Size=UDim2.new(0,32,0,26),Position=UDim2.new(1,-104,0,4),
+        BackgroundColor3=Color3.fromRGB(65,58,85),BorderSizePixel=0,Text="Pin",TextColor3=Color3.fromRGB(225,215,235),
+        TextSize=9,Font=Enum.Font.GothamSemibold,Parent=gotoDock})
+    local gotoAttachButton=create("TextButton",{Size=UDim2.new(0,28,0,26),Position=UDim2.new(1,-32,0,4),
+        BackgroundColor3=Color3.fromRGB(105,65,75),BorderSizePixel=0,Text="X",TextColor3=Color3.new(1,1,1),
+        TextSize=11,Font=Enum.Font.GothamBold,Parent=gotoDock})
+    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=gotoPinButton}); create("UICorner",{CornerRadius=UDim.new(0,6),Parent=gotoAttachButton})
+    local gotoCollapseButton=create("TextButton",{Size=UDim2.new(0,28,0,26),Position=UDim2.new(1,-68,0,4),
+        BackgroundColor3=Color3.fromRGB(65,58,85),BorderSizePixel=0,Text="-",TextColor3=Color3.new(1,1,1),
+        TextSize=14,Font=Enum.Font.GothamBold,Parent=gotoDock})
+    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=gotoCollapseButton})
+    local gotoDockContent=create("ScrollingFrame",{Size=UDim2.new(1,-16,1,-60),Position=UDim2.new(0,8,0,38),
+        BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,AutomaticCanvasSize=Enum.AutomaticSize.Y,
+        ScrollingDirection=Enum.ScrollingDirection.Y,VerticalScrollBarInset=Enum.ScrollBarInset.Always,
+        CanvasSize=UDim2.new(),Parent=gotoDock})
+    local gotoResize=makeResizableWindow(gotoDock,235,140)
+    local gotoDetached=false
+    local function setGotoDetached(value)
+        gotoDetached=value
+        gotoTools.Parent=value and gotoDockContent or gotoAttachedHost
+        gotoDock.Visible=value
+        detachGotoButton.Text=value and "Go To Detached" or "Detach Go To Window"
+    end
+    detachGotoButton.MouseButton1Click:Connect(function() setGotoDetached(not gotoDetached) end)
+    gotoAttachButton.MouseButton1Click:Connect(function() setGotoDetached(false) end)
+    local function setGotoPinned(value)
+        gotoPin=value==true; gotoPinButton.Text=gotoPin and "ON" or "Pin"
+        gotoPinButton.BackgroundColor3=gotoPin and Color3.fromRGB(150,115,45) or Color3.fromRGB(65,58,85)
+    end
+    gotoPinButton.MouseButton1Click:Connect(function() setGotoPinned(not gotoPin) end)
+    local gotoDockExpanded=true
+    local gotoExpandedSize=gotoDock.Size
+    gotoCollapseButton.MouseButton1Click:Connect(function()
+        if gotoDockExpanded then gotoExpandedSize=gotoDock.Size end
+        gotoDockExpanded=not gotoDockExpanded; gotoDockContent.Visible=gotoDockExpanded
+        gotoResize.Visible=gotoDockExpanded
+        gotoDock.Size=gotoDockExpanded and gotoExpandedSize or UDim2.fromOffset(gotoExpandedSize.X.Offset,34)
+        gotoCollapseButton.Text=gotoDockExpanded and "-" or "+"
+    end)
+    registerDetachableWindow(gotoDock,function() return gotoPin end,function() return gotoDetached end,setGotoPinned,setGotoDetached)
+    addCleanup(function() setGotoDetached(false) end)
 end
-detachGotoButton.MouseButton1Click:Connect(function() setGotoDetached(not gotoDetached) end)
-gotoAttachButton.MouseButton1Click:Connect(function() setGotoDetached(false) end)
-local function setGotoPinned(value)
-    gotoPin=value==true; gotoPinButton.Text=gotoPin and "ON" or "Pin"
-    gotoPinButton.BackgroundColor3=gotoPin and Color3.fromRGB(150,115,45) or Color3.fromRGB(65,58,85)
-end
-gotoPinButton.MouseButton1Click:Connect(function() setGotoPinned(not gotoPin) end)
-local gotoDockExpanded=true
-gotoCollapseButton.MouseButton1Click:Connect(function()
-    gotoDockExpanded=not gotoDockExpanded; gotoDockContent.Visible=gotoDockExpanded
-    gotoDock.Size=gotoDockExpanded and UDim2.new(0,285,0,290) or UDim2.new(0,285,0,34)
-    gotoCollapseButton.Text=gotoDockExpanded and "-" or "+"
-end)
-registerDetachableWindow(gotoDock,function() return gotoPin end,function() return gotoDetached end,setGotoPinned,setGotoDetached)
-addCleanup(function() setGotoDetached(false) end)
 
 local function initializePlayerESP()
     useCategory("Player")
@@ -5612,10 +5824,13 @@ local function actionButton(textValue, callback, color)
             width=math.min(260,math.max(64,52+game:GetService("TextService"):GetTextSize(
                 button.Text,button.TextSize,button.Font,Vector2.new(1000,28)).X))
         end)
+        local rowWidth=math.floor(row.AbsoluteSize.X/panelLayoutScale(row))
+        if rowWidth>0 then width=math.min(width,rowWidth) end
         button.Size=UDim2.new(0,width,0,28); button.Position=UDim2.new(0.5,-width/2,0,0)
     end
     resizeForCurrentText()
     track(button:GetPropertyChangedSignal("Text"):Connect(resizeForCurrentText))
+    track(row:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeForCurrentText))
     create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = button })
     local function runAction() callback(button) end
     button.MouseButton1Click:Connect(runAction)
@@ -5996,7 +6211,7 @@ do
 end
 sectionLabel("Movement+", nextOrder())
 local flySpeedRow = rowFrame(nextOrder())
-create("TextLabel", { Size = UDim2.new(0.65, 0, 1, 0), BackgroundTransparency = 1,
+create("TextLabel", { Size = UDim2.new(1, -78, 1, 0), BackgroundTransparency = 1,
     Text = "Fly speed", TextColor3 = Color3.fromRGB(210,210,220), TextSize = 13,
     Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, Parent = flySpeedRow })
 local flySpeedBox = styledBox(flySpeedRow, { Size = UDim2.new(0,70,0,24), Position = UDim2.new(1,-70,0.5,-12), Text = "50" })
@@ -6318,7 +6533,7 @@ spectateMinButton.MouseButton1Click:Connect(function()
     spectateExpanded=not spectateExpanded
     spectateControls.Visible=spectateExpanded; spectateViewport.Visible=spectateExpanded
     if spectateExpanded then spectateWindow.Size=spectateExpandedSize; spectateMinButton.Text="-"
-    else spectateExpandedSize=spectateWindow.Size; spectateWindow.Size=UDim2.new(0,spectateWindow.AbsoluteSize.X,0,32); spectateMinButton.Text="+" end
+    else spectateExpandedSize=spectateWindow.Size; spectateWindow.Size=UDim2.fromOffset(spectateExpandedSize.X.Offset,32); spectateMinButton.Text="+" end
 end)
 spectateFollowButton.MouseButton1Click:Connect(function() setSpectateFollow(not spectateFollow) end)
 local function setSpectatePinned(value)
@@ -6439,7 +6654,7 @@ fovBox.FocusLost:Connect(function()
 end)
 createToggle("Lock FOV", nextOrder(), false, function(on) state.fovLocked = on end)
 local freecamSpeedRow=rowFrame(nextOrder())
-create("TextLabel",{Size=UDim2.new(0.65,0,1,0),BackgroundTransparency=1,Text="Freecam speed",
+create("TextLabel",{Size=UDim2.new(1,-78,1,0),BackgroundTransparency=1,Text="Freecam speed",
     TextColor3=Color3.fromRGB(210,210,220),TextSize=13,Font=Enum.Font.Gotham,
     TextXAlignment=Enum.TextXAlignment.Left,Parent=freecamSpeedRow})
 local freecamSpeedBox=styledBox(freecamSpeedRow,{Size=UDim2.new(0,70,0,24),Position=UDim2.new(1,-70,0.5,-12),Text="50"})
@@ -7690,6 +7905,25 @@ for index,name in ipairs(emoteTabNames) do
         Text=name,TextColor3=Color3.fromRGB(235,230,245),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=state.emoteModuleTabs.row})
     create("UICorner",{CornerRadius=UDim.new(0,6),Parent=button}); state.emoteModuleTabs[name.."Button"]=button
 end
+do
+    local row=state.emoteModuleTabs.row
+    local function reflowTabs()
+        local width=row.AbsoluteSize.X/panelLayoutScale(row)
+        if width<=0 then return end
+        local columns=width<260 and 3 or 6
+        local rows=math.ceil(#emoteTabNames/columns)
+        row.Size=UDim2.new(1,0,0,rows*32-2)
+        for index,name in ipairs(emoteTabNames) do
+            local column=(index-1)%columns
+            local line=math.floor((index-1)/columns)
+            local button=state.emoteModuleTabs[name.."Button"]
+            button.Size=UDim2.new(1/columns,-4,0,28)
+            button.Position=UDim2.new(column/columns,2,0,line*32)
+        end
+    end
+    track(row:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowTabs))
+    reflowTabs()
+end
 state.emoteModuleTabs.mainButton=state.emoteModuleTabs.AllButton
 state.emoteModuleTabs.favoritesButton=state.emoteModuleTabs.FavsButton
 state.emoteModuleTabs.main=create("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
@@ -7799,7 +8033,10 @@ local function loadGlobalEmoteFavorites()
 end
 local function mergeLegacyEmoteFavorites(legacyFavorites)
     if type(legacyFavorites)~="table" then return end
-    if mergeEmoteFavoriteRecords(state.emoteFavorites,legacyFavorites) then saveGlobalEmoteFavorites() end
+    if mergeEmoteFavoriteRecords(state.emoteFavorites,legacyFavorites) then
+        state.refreshAssetEmoteFavoriteViews()
+        saveGlobalEmoteFavorites()
+    end
 end
 loadGlobalEmoteFavorites()
 state.initializeCustomKeyframeEngine=function()
@@ -8086,8 +8323,9 @@ do
         local isFavorite=item and state.emoteFavorites[emoteFavoriteKey(item.id)]~=nil
         favorite.Visible=item~=nil
         emoteStatus.Size=UDim2.new(1,item and -26 or 0,1,0)
-        emoteStatus.TextTruncate=item and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None
-        favorite.Position=UDim2.fromOffset(math.min(emoteStatus.TextBounds.X+4,math.max(0,statusRow.AbsoluteSize.X-22)),0)
+        local scale=panelLayoutScale(emoteStatus)
+        local rightEdge=math.max(0,statusRow.AbsoluteSize.X/scale-22)
+        favorite.Position=UDim2.fromOffset(math.min(emoteStatus.TextBounds.X/scale+4,rightEdge),0)
         favorite.Text=isFavorite and "★" or "☆"
         favorite.TextColor3=isFavorite and Color3.fromRGB(255,215,55) or Color3.fromRGB(155,145,175)
     end
@@ -8127,28 +8365,85 @@ local mainFavoriteSearchButton=create("TextButton",{Size=UDim2.new(0,64,0,26),Po
     BackgroundColor3=Color3.fromRGB(75,50,160),BorderSizePixel=0,Text="Search",TextColor3=Color3.new(1,1,1),
     TextSize=10,Font=Enum.Font.GothamSemibold,Parent=mainFavoriteSearchRow})
 create("UICorner",{CornerRadius=UDim.new(0,6),Parent=mainFavoriteSearchButton})
-local emoteResults=create("ScrollingFrame",{Size=UDim2.new(1,0,0,190),CanvasSize=UDim2.new(),
-    AutomaticCanvasSize=Enum.AutomaticSize.Y,BackgroundColor3=Color3.fromRGB(29,27,39),
-    BackgroundTransparency=0.2,BorderSizePixel=0,ScrollBarThickness=3,LayoutOrder=nextOrder(),Parent=currentSection})
+local emoteRowHeight,emoteRowGap=30,4
+local emoteResults=create("ScrollingFrame",{Size=UDim2.new(1,0,0,emoteRowHeight*5+emoteRowGap*4),CanvasSize=UDim2.new(),
+    BackgroundColor3=Color3.fromRGB(29,27,39),
+    BackgroundTransparency=0.2,BorderSizePixel=0,ScrollBarThickness=3,ScrollingDirection=Enum.ScrollingDirection.Y,
+    VerticalScrollBarInset=Enum.ScrollBarInset.Always,LayoutOrder=nextOrder(),Parent=currentSection})
 create("UICorner",{CornerRadius=UDim.new(0,6),Parent=emoteResults})
-create("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4),Parent=emoteResults})
-local emoteResultsHovered=false
-emoteResults.MouseEnter:Connect(function() emoteResultsHovered=true end)
-emoteResults.MouseLeave:Connect(function() emoteResultsHovered=false end)
-local emoteScrollAction="LucidEmoteTwoRowScroll"
-ContextActionService:BindActionAtPriority(emoteScrollAction,function(_,inputState,input)
-    if not emoteResultsHovered or not emoteResults.Visible
-        or (inputState~=Enum.UserInputState.Change and inputState~=Enum.UserInputState.Begin) then
-        return Enum.ContextActionResult.Pass
+local emoteResultLayout=create("UIListLayout",{
+    SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,emoteRowGap),Parent=emoteResults})
+do
+    local hovered=false
+    local pointer
+    local lastScroll=0
+    local snapQueued=false
+    local settleDelay=0.12
+    local emoteScrollAction="LucidEmoteTwoRowScroll"
+    local function scrollLimits()
+        local stride=(emoteRowHeight+emoteRowGap)*panelLayoutScale(emoteResults)
+        local maximum=math.max(0,emoteResults.AbsoluteCanvasSize.Y-emoteResults.AbsoluteWindowSize.Y)
+        return stride,maximum
     end
-    local wheel=input.Position.Z
-    if wheel==0 then return Enum.ContextActionResult.Sink end
-    local maximum=math.max(0,emoteResults.AbsoluteCanvasSize.Y-emoteResults.AbsoluteWindowSize.Y)
-    emoteResults.CanvasPosition=Vector2.new(emoteResults.CanvasPosition.X,
-        math.clamp(emoteResults.CanvasPosition.Y-wheel*64,0,maximum))
-    return Enum.ContextActionResult.Sink
-end,false,3000,Enum.UserInputType.MouseWheel)
-addCleanup(function() ContextActionService:UnbindAction(emoteScrollAction) end)
+    local function scrollTo(target)
+        if math.abs(target-emoteResults.CanvasPosition.Y)<=0.25 then return false end
+        emoteResults.CanvasPosition=Vector2.new(0,target)
+        return true
+    end
+    local function snapWhenSettled()
+        if not screenGui.Parent or not emoteResults.Parent or pointer then
+            snapQueued=false
+            return
+        end
+        local remaining=settleDelay-(os.clock()-lastScroll)
+        if remaining>0 then
+            task.delay(remaining,snapWhenSettled)
+            return
+        end
+        snapQueued=false
+        local stride,maximum=scrollLimits()
+        local y=emoteResults.CanvasPosition.Y
+        local aligned=math.round(y/stride)*stride
+        if y>=maximum-0.75 then aligned=maximum end
+        scrollTo(math.clamp(aligned,0,maximum))
+    end
+    local function queueSnap()
+        lastScroll=os.clock()
+        if snapQueued or pointer then return end
+        snapQueued=true
+        task.delay(settleDelay,snapWhenSettled)
+    end
+    emoteResults.MouseEnter:Connect(function() hovered=true end)
+    emoteResults.MouseLeave:Connect(function() hovered=false end)
+    emoteResults.InputBegan:Connect(function(input)
+        if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then
+            pointer=input
+        end
+    end)
+    track(UserInputService.InputEnded:Connect(function(input)
+        if input==pointer then pointer=nil; queueSnap() end
+    end))
+    track(UserInputService.WindowFocusReleased:Connect(function()
+        if pointer then pointer=nil; queueSnap() end
+    end))
+    for _,property in ipairs({"CanvasPosition","AbsoluteWindowSize","AbsoluteCanvasSize"}) do
+        track(emoteResults:GetPropertyChangedSignal(property):Connect(queueSnap))
+    end
+    ContextActionService:BindActionAtPriority(emoteScrollAction,function(_,inputState,input)
+        if not hovered or not emoteResults.Visible
+            or (inputState~=Enum.UserInputState.Change and inputState~=Enum.UserInputState.Begin) then
+            return Enum.ContextActionResult.Pass
+        end
+        local wheel=input.Position.Z
+        if wheel==0 then return Enum.ContextActionResult.Pass end
+        local stride,maximum=scrollLimits()
+        local row=math.round(emoteResults.CanvasPosition.Y/stride)
+        local step=math.sign(wheel)*math.max(1,math.round(math.abs(wheel)*2))
+        if scrollTo(math.clamp((row-step)*stride,0,maximum)) then return Enum.ContextActionResult.Sink end
+        return Enum.ContextActionResult.Pass
+    end,false,3000,Enum.UserInputType.MouseWheel)
+    addCleanup(function() ContextActionService:UnbindAction(emoteScrollAction) end)
+end
 local emoteView="browse"
 local emoteCursor=nil
 local emotePages=nil
@@ -8194,8 +8489,10 @@ local function playEmote(assetId,name,direction)
         state.setEmotePlaybackSpeed(savedSpeed)
     end
     local emoteKey="Lucid_"..tostring(assetId)
-    local track=nil
-    local tracksBefore={}
+    local track
+local state=nil
+    local track
+local statesBefore={}
     for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do tracksBefore[playing]=true end
     local nativeOk=pcall(function()
         local description=humanoid:FindFirstChildOfClass("HumanoidDescription") or humanoid.HumanoidDescription
@@ -8435,7 +8732,7 @@ local currentSyncFavorite=create("TextButton",{Size=UDim2.new(0,28,0,26),Positio
 create("UICorner",{CornerRadius=UDim.new(0,5),Parent=currentSyncFavorite})
 local function positionCurrentSyncFavorite()
     local nameWidth=math.min(currentSyncEmoteName.TextBounds.X,currentSyncEmoteName.AbsoluteSize.X)
-    currentSyncFavorite.Position=UDim2.new(0,84+math.ceil(nameWidth)+4,0.5,-13)
+    currentSyncFavorite.Position=UDim2.new(0,84+math.ceil(nameWidth/panelLayoutScale(currentSyncEmoteName))+4,0.5,-13)
 end
 track(currentSyncEmoteName:GetPropertyChangedSignal("TextBounds"):Connect(positionCurrentSyncFavorite))
 track(currentSyncEmoteName:GetPropertyChangedSignal("AbsoluteSize"):Connect(positionCurrentSyncFavorite))
@@ -8447,17 +8744,21 @@ state.updateCurrentSyncEmote=function(id,name)
     currentSyncFavorite.Text=favorite and "★" or "☆"
     currentSyncFavorite.TextColor3=favorite and Color3.fromRGB(255,215,55) or Color3.fromRGB(155,145,175)
 end
-state.emoteFavoriteResultViews=setmetatable({},{__mode="k"})
-state.toggleAssetEmoteFavorite=function(id,name)
-    local key=emoteFavoriteKey(id)
-    local isFavorite=state.emoteFavorites[key]==nil
-    state.emoteFavorites[key]=isFavorite and {id=key,name=name} or nil
-    saveGlobalEmoteFavorites()
+-- Keep live row references until their UI is destroyed. Weak keys can lose
+-- Roblox button references while the buttons are still present on screen.
+state.emoteFavoriteResultViews={}
+addCleanup(function() table.clear(state.emoteFavoriteResultViews) end)
+state.refreshAssetEmoteFavoriteViews=function(key)
     state.refreshPlayingEmoteFavorite()
     local synced=state.currentSyncEmote
-    if synced and emoteFavoriteKey(synced.id)==key then state.updateCurrentSyncEmote(synced.id,synced.name) end
+    if synced and (not key or emoteFavoriteKey(synced.id)==key) then
+        state.updateCurrentSyncEmote(synced.id,synced.name)
+    end
     for star,view in pairs(state.emoteFavoriteResultViews) do
-        if star.Parent and view.id==key then
+        if not star.Parent then
+            state.emoteFavoriteResultViews[star]=nil
+        elseif not key or view.id==key then
+            local isFavorite=state.emoteFavorites[view.id]~=nil
             if view.isFavorites and not isFavorite then
                 star.Parent:Destroy()
             else
@@ -8467,6 +8768,13 @@ state.toggleAssetEmoteFavorite=function(id,name)
             end
         end
     end
+end
+state.toggleAssetEmoteFavorite=function(id,name)
+    local key=emoteFavoriteKey(id)
+    local isFavorite=state.emoteFavorites[key]==nil
+    state.emoteFavorites[key]=isFavorite and {id=key,name=name} or nil
+    state.refreshAssetEmoteFavoriteViews(key)
+    saveGlobalEmoteFavorites()
 end
 currentSyncFavorite.MouseButton1Click:Connect(function()
     local item=state.currentSyncEmote
@@ -8510,7 +8818,8 @@ track(RunService.Heartbeat:Connect(function(dt)
         local syncMode=state.emoteSyncMode
         if syncMode=="Animation" then emoteTrack:AdjustSpeed(emoteSpeed) else emoteTrack:AdjustSpeed(sourceTrack.Speed) end
         local drift=math.abs(emoteTrack.TimePosition-sourceTrack.TimePosition)
-        local trackLength=math.max(emoteTrack.Length,sourceTrack.Length)
+        local track
+local stateLength=math.max(emoteTrack.Length,sourceTrack.Length)
         if trackLength>0 then drift=math.min(drift,math.abs(trackLength-drift)) end
         local desired=math.max(0,sourceTrack.TimePosition+(tonumber(state.emoteSyncDelay) or 0))
         if syncMode=="Precise" and drift>state.emoteSyncTolerance then
@@ -8588,7 +8897,7 @@ state.refreshNormalEmoteReverseAccents=function()
 end
 local loadEmoteResults
 local function createEmoteResult(id,name,parent,isEquipped)
-    local row=create("Frame",{Size=UDim2.new(1,-4,0,30),BackgroundTransparency=1,Parent=parent or emoteResults})
+    local row=create("Frame",{Size=UDim2.new(1,-4,0,emoteRowHeight),BackgroundTransparency=1,Parent=parent or emoteResults})
     local key=tostring(id)
     local favoriteKey=emoteFavoriteKey(id)
     local unavailable=state.unavailableEmoteIds[key]==true
@@ -8614,6 +8923,7 @@ local function createEmoteResult(id,name,parent,isEquipped)
     create("UICorner",{CornerRadius=UDim.new(0,5),Parent=star})
     state.emoteFavoriteResultViews[star]={id=favoriteKey,isFavorites=emoteView=="favorites" and row.Parent==emoteResults,
         refreshName=isEquipped and function() button.Text=displayName() end or nil}
+    star.Destroying:Connect(function() state.emoteFavoriteResultViews[star]=nil end)
     local context=create("TextButton",{Size=UDim2.new(0,26,0,28),Position=UDim2.new(1,-60,0,0),
         BackgroundColor3=Color3.fromRGB(40,36,52),BorderSizePixel=0,Text="...",
         TextColor3=Color3.fromRGB(210,200,230),TextSize=13,Font=Enum.Font.GothamBold,Parent=row})
@@ -9304,10 +9614,10 @@ state.initializeEmoteStudio=function(api)
             row.LayoutOrder=order
         end
         if withSlider then
-            create("TextLabel",{Size=UDim2.new(0,80,0,20),BackgroundTransparency=1,Text="Emote Speed",
+            create("TextLabel",{Size=UDim2.new(1,-146,0,20),BackgroundTransparency=1,Text="Speed",
                 TextColor3=Color3.fromRGB(220,215,230),TextSize=10,Font=Enum.Font.Gotham,
                 TextXAlignment=Enum.TextXAlignment.Left,Parent=row})
-            local box=create("TextBox",{Size=UDim2.new(0,42,0,20),Position=UDim2.new(0,82,0,0),
+            local box=create("TextBox",{Size=UDim2.new(0,42,0,20),Position=UDim2.new(1,-142,0,0),
                 BackgroundTransparency=1,BorderSizePixel=0,Text=tostring(emoteSpeed),PlaceholderText="0-15",
                 TextColor3=Color3.fromRGB(70,220,125),TextSize=10,Font=Enum.Font.GothamBold,ClearTextOnFocus=false,Parent=row})
             local reset=create("TextButton",{Size=UDim2.new(0,44,0,20),Position=UDim2.new(1,-44,0,0),
@@ -9412,10 +9722,10 @@ state.initializeEmoteStudio=function(api)
     local updateCustomSpeedAccent=function() end
     local function initializeCustomSpeedControl()
         local speedRow=rowFrame(nextOrder(),52)
-        create("TextLabel",{Size=UDim2.new(0,80,0,20),BackgroundTransparency=1,Text="Emote Speed",
+        create("TextLabel",{Size=UDim2.new(1,-146,0,20),BackgroundTransparency=1,Text="Speed",
             TextColor3=Color3.fromRGB(220,215,230),TextSize=10,Font=Enum.Font.Gotham,
             TextXAlignment=Enum.TextXAlignment.Left,Parent=speedRow})
-        local speedBox=create("TextBox",{Size=UDim2.new(0,42,0,20),Position=UDim2.new(0,82,0,0),
+        local speedBox=create("TextBox",{Size=UDim2.new(0,42,0,20),Position=UDim2.new(1,-142,0,0),
             BackgroundTransparency=1,BorderSizePixel=0,Text=tostring(math.clamp(tonumber(state.customEmoteSpeed) or 1,0,15)),
             PlaceholderText="0-15",TextColor3=Color3.fromRGB(70,220,125),PlaceholderColor3=Color3.fromRGB(105,150,120),
             TextSize=10,Font=Enum.Font.GothamBold,ClearTextOnFocus=false,Parent=speedRow})
@@ -9443,7 +9753,8 @@ state.initializeEmoteStudio=function(api)
             state.customEmoteSpeed=value; speedBox.Text=tostring(value)
             local ratio=value/15
             fill.Size=UDim2.new(ratio,0,1,0); knob.Position=UDim2.new(ratio,0,0.5,0)
-            local trackItem=api.getTrack()
+            local track
+local stateItem=api.getTrack()
             if trackItem and activeCustomDirection~=0 then pcall(function() trackItem:AdjustSpeed(activeCustomDirection*value) end) end
             if persist then saveGlobalEmoteFavorites() end
         end
@@ -9501,7 +9812,8 @@ state.initializeEmoteStudio=function(api)
             local ok=api.play(item.id,item.name)
             if not ok then return false,"Animation could not be played" end
             task.spawn(function()
-                local track=api.getTrack()
+                local track
+local state=api.getTrack()
                 if track then
                     local deadline=os.clock()+1.5
                     while direction==-1 and track.Length<=0 and os.clock()<deadline do RunService.Heartbeat:Wait() end
@@ -9734,7 +10046,8 @@ state.initializeAdvancedEmotes=function(api)
     sectionLabel("Playback Controls",nextOrder())
     local advancedStopButton=actionButton("Stop Emote",function() api.stop() end,Color3.fromRGB(85,48,62))
     actionButton("Pause / Resume Emote",function(button)
-        local track=api.getTrack()
+        local track
+local state=api.getTrack()
         if not track then button.Text="No emote playing"; return end
         paused=not paused
         state.emotePlaybackPaused=paused
@@ -9742,7 +10055,8 @@ state.initializeAdvancedEmotes=function(api)
         else track:AdjustSpeed(api.getSpeed()); button.Text="Pause Emote" end
     end)
     actionButton("Restart Current Emote",function(button)
-        local track=api.getTrack()
+        local track
+local state=api.getTrack()
         if track then track.TimePosition=0; track:AdjustSpeed(api.getSpeed()); paused=false; state.emotePlaybackPaused=false; button.Text="Emote restarted"
         else button.Text="No emote playing" end
     end)
@@ -9754,7 +10068,8 @@ state.initializeAdvancedEmotes=function(api)
         local current=state.emoteLoopMode
         state.emoteLoopMode=current=="Infinite" and "Once" or (current=="Once" and "Counted" or "Infinite")
         button.Text="Loop Mode: "..state.emoteLoopMode
-        local track=api.getTrack(); if track then track.Looped=state.emoteLoopMode~="Once" end
+        local track
+local state=api.getTrack(); if track then track.Looped=state.emoteLoopMode~="Once" end
     end)
     local loopCountRow=rowFrame(nextOrder(),28)
     local loopCountBox=styledBox(loopCountRow,{Size=UDim2.new(1,0,0,24),Text=tostring(state.emoteLoopCount),PlaceholderText="Counted loop plays (2-100)"})
@@ -9772,14 +10087,16 @@ state.initializeAdvancedEmotes=function(api)
     local poseRow=rowFrame(nextOrder(),28)
     local poseBox=styledBox(poseRow,{Size=UDim2.new(1,0,0,24),Text="0",PlaceholderText="Timeline percent (0-100)"})
     local function applyPose()
-        local track=api.getTrack(); if not track or track.Length<=0 then return end
+        local track
+local state=api.getTrack(); if not track or track.Length<=0 then return end
         posePercent=math.clamp(tonumber(poseBox.Text) or posePercent,0,100); poseBox.Text=tostring(math.floor(posePercent+0.5))
         track.TimePosition=track.Length*(posePercent/100)
         if poseHeld then track:AdjustSpeed(0) end
     end
     poseBox.FocusLost:Connect(applyPose)
     createToggle("Pose Hold",nextOrder(),false,function(on)
-        poseHeld=on; state.emotePoseHeld=on; local track=api.getTrack()
+        poseHeld=on; state.emotePoseHeld=on; local track
+local state=api.getTrack()
         if track then if on then applyPose(); track:AdjustSpeed(0) else track:AdjustSpeed(api.getSpeed()) end end
     end)
     actionButton("Timeline -5%",function() posePercent=math.max(0,posePercent-5); poseBox.Text=tostring(posePercent); applyPose() end)
@@ -9922,6 +10239,7 @@ state.initializeAdvancedEmotes=function(api)
         if type(data.customs)=="table" then for key,item in pairs(data.customs) do if type(item)=="table" then state.emoteCustoms[key]=item end end end
         if type(data.collections)=="table" then for name,list in pairs(data.collections) do state.emoteCollections[name]=list end end
         if state.emoteCollectionApi then state.emoteCollectionApi.refresh() end
+        state.refreshAssetEmoteFavoriteViews()
         saveGlobalEmoteFavorites(); button.Text="Library imported"
     end)
 
@@ -9988,20 +10306,52 @@ state.emoteCommandApi={
 }
 state.initializeAdvancedEmotes(state.emoteCommandApi)
 currentSection=state.emoteModuleTabs.root
-local emotesDock=categoryMeta["Emotes"] and categoryMeta["Emotes"].dock
-if emotesDock then
+do
+    local emotesDock=categoryMeta.Emotes.dock
+    local detachedScroll=emotesDock:FindFirstChildWhichIsA("ScrollingFrame")
+    local resizeQueued=false
     state.updateEmoteResultsHeight=function()
-        if emotesDock.Visible then
-            local active=state.emoteModuleTabs.active or "All"
-            local reserved=active=="Favs" and 147 or (active=="Player" and 337 or (active=="All" and 279 or 255))
-            local minimum=active=="Favs" and 190 or 100
-            emoteResults.Size=UDim2.new(1,-4,0,math.max(minimum,emotesDock.AbsoluteSize.Y-reserved))
-        else
-            emoteResults.Size=UDim2.new(1,0,0,190)
-        end
+        if resizeQueued then return end
+        resizeQueued=true
+        task.defer(function()
+            resizeQueued=false
+            local parent=emoteResults.Parent
+            if not screenGui.Parent or not parent or not parent.Visible then return end
+            local layout=parent:FindFirstChildWhichIsA("UIListLayout")
+            if not layout then return end
+            local scroll=emoteResults:IsDescendantOf(emotesDock) and detachedScroll or content
+            local scale=panelLayoutScale(emoteResults)
+            local viewport=math.floor(scroll.AbsoluteWindowSize.Y/scale+0.5)
+            if viewport<emoteRowHeight then return end
+            local stride=emoteRowHeight+emoteRowGap
+            local controls=math.max(0,math.round((layout.AbsoluteContentSize.Y-emoteResults.AbsoluteSize.Y)/scale))
+            -- On short panels, the outer scrollbar can move the controls
+            -- out of the way while leaving room for several full results.
+            local minimum=math.min(viewport,3*stride-emoteRowGap)
+            local available=math.max(minimum,viewport-controls)
+            local rows=math.max(1,math.floor((available+emoteRowGap)/stride))
+            local filledRows=0
+            for _,child in ipairs(emoteResults:GetChildren()) do
+                if child:IsA("GuiObject") and child.Visible then filledRows+=1 end
+            end
+            if filledRows>0 then rows=math.min(rows,filledRows) end
+            local size=UDim2.new(1,0,0,rows*stride-emoteRowGap)
+            local canvas=UDim2.fromOffset(0,math.max(0,filledRows*stride-emoteRowGap))
+            if emoteResults.Size~=size then emoteResults.Size=size end
+            if emoteResults.CanvasSize~=canvas then emoteResults.CanvasSize=canvas end
+        end)
     end
-    track(emotesDock:GetPropertyChangedSignal("AbsoluteSize"):Connect(state.updateEmoteResultsHeight))
-    task.defer(state.updateEmoteResultsHeight)
+    for _,scroll in ipairs({content,detachedScroll}) do
+        track(scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(state.updateEmoteResultsHeight))
+    end
+    for _,tab in ipairs({"main","favorites","player","legacy"}) do
+        local layout=state.emoteModuleTabs[tab]:FindFirstChildWhichIsA("UIListLayout")
+        track(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(state.updateEmoteResultsHeight))
+    end
+    track(emoteResultLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(state.updateEmoteResultsHeight))
+    track(emoteResults:GetPropertyChangedSignal("Parent"):Connect(state.updateEmoteResultsHeight))
+    track(emotesDock:GetPropertyChangedSignal("Visible"):Connect(state.updateEmoteResultsHeight))
+    state.updateEmoteResultsHeight()
 end
 track(LocalPlayer.CharacterAdded:Connect(function()
     local syncTarget=emoteSyncActive and emoteSyncPlayer or nil
@@ -10072,7 +10422,7 @@ createToggle("Compact Panel",nextOrder(),false,function(on)
     if statusLabelRef then statusLabelRef.Visible=not on end
 end)
 create("TextLabel",{Size=UDim2.new(1,0,0,32),BackgroundTransparency=1,
-    Text="Safety: intrusive toggles never auto-enable when a profile loads.",
+    Text="Safety: intrusive toggles never auto-enable when a profile loads.",AutomaticSize=Enum.AutomaticSize.Y,
     TextWrapped=true,TextColor3=Color3.fromRGB(145,180,155),TextSize=10,Font=Enum.Font.Gotham,
     LayoutOrder=nextOrder(),Parent=currentSection})
 local profileNameRow=rowFrame(nextOrder(),28)
@@ -10208,7 +10558,7 @@ local function saveNamedProfile(button,profileOverride,silent,highlightsOnly)
         local window=detachable.window
         payload.windows[window.Name]={xScale=window.Position.X.Scale,xOffset=window.Position.X.Offset,
             yScale=window.Position.Y.Scale,yOffset=window.Position.Y.Offset,
-            width=window.Size.X.Offset,height=window.Size.Y.Offset,
+            width=window.Size.X.Offset,height=window.Size.Y.Offset>36 and window.Size.Y.Offset or detachable.expandedHeight,
             pinned=detachable.isPinned(),detached=detachable.isDetached()}
     end
     payload.categories={}
@@ -10260,7 +10610,7 @@ state.saveNamedProfileCommand=function(requestedName)
     profileNameBox.Text=savedName
     return true,savedName
 end
-loadNamedProfile = function(button)
+loadNamedProfile = function(button, preferRememberedLayout)
     local originalButtonText=button.Text
     local profilePath=getProfilePath()
     if not readfile then button.Text="File API unavailable"; return end
@@ -10379,12 +10729,8 @@ loadNamedProfile = function(button)
     for _,detachable in ipairs(detachableWindows or {}) do
         local saved=(payload.windows or {})[detachable.window.Name]
         if type(saved)=="table" then
-            if type(saved.xScale)=="number" and type(saved.xOffset)=="number"
-                and type(saved.yScale)=="number" and type(saved.yOffset)=="number" then
-                detachable.window.Position=UDim2.new(saved.xScale,saved.xOffset,saved.yScale,saved.yOffset)
-            end
-            if type(saved.width)=="number" and type(saved.height)=="number" then
-                detachable.window.Size=UDim2.new(0,math.max(210,saved.width),0,math.max(34,saved.height))
+            if not preferRememberedLayout or not state.detachedWindowLayout.hasSaved(detachable.window.Name) then
+                state.detachedWindowLayout.apply(detachable,saved)
             end
             if detachable.setPinned then detachable.setPinned(saved.pinned==true) end
             if detachable.setDetached then detachable.setDetached(saved.detached==true) end
@@ -10497,7 +10843,7 @@ state.autoLoadAssignedProfile=function()
     local assigned=data.byPlace[tostring(game.PlaceId)] or data.fallback
     if assigned and tostring(assigned)~="" then
         profileNameBox.Text=tostring(assigned)
-        loadNamedProfile(loadProfileButton)
+        loadNamedProfile(loadProfileButton,true)
     end
 end
 actionButton("Export Profile to Clipboard",function(button)
@@ -10666,15 +11012,15 @@ for _, name in ipairs({"Fly","Noclip","Freecam","Unlock Mouse","Migraine","Photo
     if name~="Bat Macro" or game.PlaceId==136070094363960 then
     local shortcutRow = rowFrame(nextOrder(), 30)
     create("TextLabel", {
-        Size=UDim2.new(0,72,1,0), BackgroundTransparency=1, Text=name,
+        Size=UDim2.new(0.49,-6,1,0), BackgroundTransparency=1, Text=name,
         TextColor3=Color3.fromRGB(205,200,215), TextSize=11, Font=Enum.Font.Gotham,
         TextXAlignment=Enum.TextXAlignment.Left, Parent=shortcutRow,
     })
-    local box = styledBox(shortcutRow, { Size=UDim2.new(0,100,0,26), Position=UDim2.new(0,76,0.5,-13),
+    local box = styledBox(shortcutRow, { Size=UDim2.new(0.51,-50,0,26), Position=UDim2.new(0.49,0,0.5,-13),
         Text=shortcutKeys[name] and shortcutKeys[name].Name or "", PlaceholderText="Unbound" })
     shortcutBoxes[name]=box
     local clearButton=create("TextButton", {
-        Size=UDim2.new(0,60,0,24), Position=UDim2.new(1,-60,0.5,-12),
+        Size=UDim2.new(0,44,0,24), Position=UDim2.new(1,-44,0.5,-12),
         BackgroundColor3=Color3.fromRGB(75,48,62), BorderSizePixel=0, Text="Clear",
         TextColor3=Color3.fromRGB(235,215,225), TextSize=10, Font=Enum.Font.GothamSemibold,
         Parent=shortcutRow,
@@ -10729,6 +11075,37 @@ track(UserInputService.InputBegan:Connect(function(input,processed)
     state.shortcutListeningBox=nil
     task.defer(function() if capturedBox and capturedBox.Parent then capturedBox:ReleaseFocus() end end)
 end))
+
+do
+    useCategory("Misc")
+    sectionLabel("Chat",nextOrder())
+    local starterGui=game:GetService("StarterGui")
+    local chatType=Enum.CoreGuiType.Chat
+    local previousState
+    local readToggle,setToggle
+    local function setChatHidden(hidden)
+        if hidden==(previousState~=nil) then return true end
+        return pcall(function()
+            if hidden then
+                local wasEnabled=starterGui:GetCoreGuiEnabled(chatType)
+                starterGui:SetCoreGuiEnabled(chatType,false)
+                previousState=wasEnabled
+            else
+                starterGui:SetCoreGuiEnabled(chatType,previousState)
+                previousState=nil
+            end
+        end)
+    end
+    local getEnabled,_,setEnabled=createToggle("Hide Roblox Chat",nextOrder(),false,function(hidden)
+        if setChatHidden(hidden) then return end
+        notifyLucid("Roblox Chat","Could not change chat visibility",Color3.fromRGB(230,90,105))
+        task.defer(function()
+            if screenGui.Parent and readToggle()==hidden then setToggle(previousState~=nil,true) end
+        end)
+    end)
+    readToggle,setToggle=getEnabled,setEnabled
+    addCleanup(function() setChatHidden(false) end)
+end
 
 -- General dynamic backpack cleaner. Tools are discovered from the live
 -- Backpack/Character, so users never need to type internal tool names.
@@ -12579,9 +12956,10 @@ do
         create("UICorner",{CornerRadius=UDim.new(0,5),Parent=doorPinButton})
         create("UICorner",{CornerRadius=UDim.new(0,5),Parent=doorMinButton})
         create("UICorner",{CornerRadius=UDim.new(0,5),Parent=doorAttachButton})
-        local doorWindowContent=create("ScrollingFrame",{Size=UDim2.new(1,-16,1,-43),
+        local doorWindowContent=create("ScrollingFrame",{Size=UDim2.new(1,-16,1,-58),
             Position=UDim2.fromOffset(8,36),BackgroundTransparency=1,BorderSizePixel=0,
             ScrollBarThickness=3,AutomaticCanvasSize=Enum.AutomaticSize.Y,
+            ScrollingDirection=Enum.ScrollingDirection.Y,VerticalScrollBarInset=Enum.ScrollBarInset.Always,
             CanvasSize=UDim2.new(),Parent=doorWindow})
         local doorResizeHandle=makeResizableWindow(doorWindow,240,170)
         local doorMinimized=false
@@ -12590,7 +12968,7 @@ do
             doorMinimized=not doorMinimized
             if doorMinimized then
                 doorExpandedSize=doorWindow.Size
-                doorWindow.Size=UDim2.new(0,doorWindow.AbsoluteSize.X,0,34)
+                doorWindow.Size=UDim2.fromOffset(doorExpandedSize.X.Offset,34)
             else
                 doorWindow.Size=doorExpandedSize
             end
@@ -13438,7 +13816,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.64 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.70 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15158,6 +15536,7 @@ track(UserInputService.InputBegan:Connect(function(input, processed)
 end))
 
 screenGui.Destroying:Connect(function()
+    state.detachedWindowLayout.close()
     state.autoclickEnabled = false
     state.antiAfkEnabled = false
     for _, connection in ipairs(connections) do
@@ -15193,7 +15572,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.64] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.70] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.64] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.70] Loaded, but this executor does not expose queue_on_teleport")
 end
