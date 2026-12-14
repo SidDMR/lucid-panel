@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.76
+--// Lucid Panel v6.0.78
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -741,7 +741,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.76",
+    Text                   = "LUCID PANEL  •  v6.0.78",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -1059,9 +1059,11 @@ for index,name in ipairs({"Home","Player","World","Tools","Settings"}) do
         TextSize=9,Font=Enum.Font.GothamSemibold,Parent=state.mainNavigation.row})
     create("UICorner",{CornerRadius=UDim.new(0,6),Parent=button}); state.mainNavigation.buttons[name]=button
 end
-state.mainNavigation.apply=function()
-    local visible=state.mainNavigation.groups[state.mainNavigation.active] or {}
-    for name,meta in pairs(categoryMeta) do meta.wrapper.Visible=visible[name]==true end
+state.mainNavigation.apply=function(preserveView)
+    if not preserveView then
+        local visible=state.mainNavigation.groups[state.mainNavigation.active] or {}
+        for name,meta in pairs(categoryMeta) do meta.wrapper.Visible=visible[name]==true end
+    end
     for name,button in pairs(state.mainNavigation.buttons) do
         button.BackgroundColor3=name==state.mainNavigation.active
             and (state.currentThemePalette and state.currentThemePalette.selection or Color3.fromRGB(62,60,70))
@@ -1069,7 +1071,7 @@ state.mainNavigation.apply=function()
         button.TextColor3=name==state.mainNavigation.active and (state.currentThemePalette and state.currentThemePalette.text or Color3.new(1,1,1))
             or (state.currentThemePalette and state.currentThemePalette.muted or Color3.fromRGB(180,170,205))
     end
-    content.CanvasPosition=Vector2.zero
+    if not preserveView then content.CanvasPosition=Vector2.zero end
 end
 state.mainNavigation.select=function(name)
     if state.mainNavigation.groups[name] then state.mainNavigation.active=name; state.mainNavigation.apply() end
@@ -8489,10 +8491,8 @@ local function playEmote(assetId,name,direction)
         state.setEmotePlaybackSpeed(savedSpeed)
     end
     local emoteKey="Lucid_"..tostring(assetId)
-    local track
-local state=nil
-    local track
-local statesBefore={}
+    local track=nil
+    local tracksBefore={}
     for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do tracksBefore[playing]=true end
     local nativeOk=pcall(function()
         local description=humanoid:FindFirstChildOfClass("HumanoidDescription") or humanoid.HumanoidDescription
@@ -8817,8 +8817,7 @@ track(RunService.Heartbeat:Connect(function(dt)
         local syncMode=state.emoteSyncMode
         if syncMode=="Animation" then emoteTrack:AdjustSpeed(emoteSpeed) else emoteTrack:AdjustSpeed(sourceTrack.Speed) end
         local drift=math.abs(emoteTrack.TimePosition-sourceTrack.TimePosition)
-        local track
-local stateLength=math.max(emoteTrack.Length,sourceTrack.Length)
+        local trackLength=math.max(emoteTrack.Length,sourceTrack.Length)
         if trackLength>0 then drift=math.min(drift,math.abs(trackLength-drift)) end
         local desired=math.max(0,sourceTrack.TimePosition+(tonumber(state.emoteSyncDelay) or 0))
         if syncMode=="Precise" and drift>state.emoteSyncTolerance then
@@ -9893,8 +9892,7 @@ state.initializeEmoteStudio=function(api)
             state.customEmoteSpeed=value; speedBox.Text=tostring(value)
             local ratio=value/15
             fill.Size=UDim2.new(ratio,0,1,0); knob.Position=UDim2.new(ratio,0,0.5,0)
-            local track
-local stateItem=api.getTrack()
+            local trackItem=api.getTrack()
             if trackItem and activeCustomDirection~=0 then pcall(function() trackItem:AdjustSpeed(activeCustomDirection*value) end) end
             if persist then saveGlobalEmoteFavorites() end
         end
@@ -9952,8 +9950,7 @@ local stateItem=api.getTrack()
             local ok=api.play(item.id,item.name)
             if not ok then return false,"Animation could not be played" end
             task.spawn(function()
-                local track
-local state=api.getTrack()
+                local track=api.getTrack()
                 if track then
                     local deadline=os.clock()+1.5
                     while direction==-1 and track.Length<=0 and os.clock()<deadline do RunService.Heartbeat:Wait() end
@@ -10186,8 +10183,7 @@ state.initializeAdvancedEmotes=function(api)
     sectionLabel("Playback Controls",nextOrder())
     local advancedStopButton=actionButton("Stop Emote",function() api.stop() end,Color3.fromRGB(85,48,62))
     actionButton("Pause / Resume Emote",function(button)
-        local track
-local state=api.getTrack()
+        local track=api.getTrack()
         if not track then button.Text="No emote playing"; return end
         paused=not paused
         state.emotePlaybackPaused=paused
@@ -10195,8 +10191,7 @@ local state=api.getTrack()
         else track:AdjustSpeed(api.getSpeed()); button.Text="Pause Emote" end
     end)
     actionButton("Restart Current Emote",function(button)
-        local track
-local state=api.getTrack()
+        local track=api.getTrack()
         if track then track.TimePosition=0; track:AdjustSpeed(api.getSpeed()); paused=false; state.emotePlaybackPaused=false; button.Text="Emote restarted"
         else button.Text="No emote playing" end
     end)
@@ -10208,8 +10203,7 @@ local state=api.getTrack()
         local current=state.emoteLoopMode
         state.emoteLoopMode=current=="Infinite" and "Once" or (current=="Once" and "Counted" or "Infinite")
         button.Text="Loop Mode: "..state.emoteLoopMode
-        local track
-local state=api.getTrack(); if track then track.Looped=state.emoteLoopMode~="Once" end
+        local track=api.getTrack(); if track then track.Looped=state.emoteLoopMode~="Once" end
     end)
     local loopCountRow=rowFrame(nextOrder(),28)
     local loopCountBox=styledBox(loopCountRow,{Size=UDim2.new(1,0,0,24),Text=tostring(state.emoteLoopCount),PlaceholderText="Counted loop plays (2-100)"})
@@ -10227,16 +10221,14 @@ local state=api.getTrack(); if track then track.Looped=state.emoteLoopMode~="Onc
     local poseRow=rowFrame(nextOrder(),28)
     local poseBox=styledBox(poseRow,{Size=UDim2.new(1,0,0,24),Text="0",PlaceholderText="Timeline percent (0-100)"})
     local function applyPose()
-        local track
-local state=api.getTrack(); if not track or track.Length<=0 then return end
+        local track=api.getTrack(); if not track or track.Length<=0 then return end
         posePercent=math.clamp(tonumber(poseBox.Text) or posePercent,0,100); poseBox.Text=tostring(math.floor(posePercent+0.5))
         track.TimePosition=track.Length*(posePercent/100)
         if poseHeld then track:AdjustSpeed(0) end
     end
     poseBox.FocusLost:Connect(applyPose)
     createToggle("Pose Hold",nextOrder(),false,function(on)
-        poseHeld=on; state.emotePoseHeld=on; local track
-local state=api.getTrack()
+        poseHeld=on; state.emotePoseHeld=on; local track=api.getTrack()
         if track then if on then applyPose(); track:AdjustSpeed(0) else track:AdjustSpeed(api.getSpeed()) end end
     end)
     actionButton("Timeline -5%",function() posePercent=math.max(0,posePercent-5); poseBox.Text=tostring(posePercent); applyPose() end)
@@ -13956,7 +13948,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.76 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.78 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -14545,6 +14537,9 @@ state.initializeCommandConsole=function()
         CanvasSize=UDim2.new(),ZIndex=181,Parent=browser})
     create("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4),Parent=commandList})
     local function normalize(value) return tostring(value or ""):lower():gsub("%b()",""):gsub("[^%w]","") end
+    local function isInterfaceRefreshCommand(raw)
+        return raw:lower():match("^!?reload%s+lucid%.exe$")~=nil
+    end
     local function resolveOpenTarget(argument)
         local raw=argument:lower():match("^%s*(.-)%s*$")
         local detachedTab=raw:match("^(.-)%.d$")
@@ -14673,6 +14668,7 @@ state.initializeCommandConsole=function()
             {command="!migraine",description="Apply Migraine Comfort lighting"},
             {command="!open <section>",description="In chat, use open emotes.exe for a tab or open emotes.d to detach it"},
             {command="!panel",description="Show or hide the main Lucid panel"},
+            {command="!reload lucid.exe",description="Refresh the running Lucid interface"},
             {command="!return",description="Return to the previous teleport position"},
             {command="!restore",description="Recover the local character and restore its camera"},
             {command="!rj",description="Rejoin using the IY-style same-server routine"},
@@ -14809,6 +14805,19 @@ state.initializeCommandConsole=function()
         status.Text=tostring(message or (ok and "Command complete" or "Command failed"))
         status.TextColor3=ok and Color3.fromRGB(105,220,145) or Color3.fromRGB(235,105,115)
     end
+    local function refreshInterface()
+        updatePanelScale()
+        state.mainNavigation.apply(true)
+        state.refreshNavigationCounts()
+        refreshFeatureStatus()
+        state.refreshLucidDockVisibility()
+        state.refreshLucidDock()
+        if state.refreshAssetEmoteFavoriteViews then state.refreshAssetEmoteFavoriteViews() end
+        if state.refreshNormalEmoteReverseAccents then state.refreshNormalEmoteReverseAccents() end
+        if state.updateEmoteResultsHeight then state.updateEmoteResultsHeight() end
+        if state.refreshNotificationHistory then state.refreshNotificationHistory() end
+        for _,entry in ipairs(detachableWindows) do state.fitWindowToViewport(entry.window,true) end
+    end
     local function addNamedHighlight(api,query,label)
         query=tostring(query or ""):match("^%s*(.-)%s*$"):gsub("^@","")
         if query=="" then finish(false,"Use: !"..label.." <player>"); return end
@@ -14866,7 +14875,13 @@ state.initializeCommandConsole=function()
         command=normalize(command)
         command=shortCommandAliases[command] or command
         if command=="" then return end
-        if command=="target" then
+        if command=="reload" then
+            if not isInterfaceRefreshCommand(raw) then finish(false,"Use reload lucid.exe"); return end
+            refreshInterface()
+            finish(true,"Lucid interface refreshed")
+            notifyLucid("Lucid Panel","Interface refreshed",Color3.fromRGB(105,220,145))
+            return
+        elseif command=="target" then
             if rest=="" then finish(false,"Use: target <player>"); return end
             local ok,name=state.gotoApi.setTarget(rest); finish(ok,ok and ("Target locked: "..name) or name); return
         elseif command=="untarget" then
@@ -15184,6 +15199,7 @@ state.initializeCommandConsole=function()
         local prefix,first,rest=raw:match("^(!?)(%S+)%s*(.-)$")
         local token=normalize(first)
         if token=="" then return false end
+        if token=="reload" then return isInterfaceRefreshCommand(raw) end
         if (shortCommandAliases[token] or token)=="open" and prefix~="!" then
             local verb=first:lower()
             if verb~="open" and verb~="op" then return false end
@@ -15759,7 +15775,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.76] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.78] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.76] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.78] Loaded, but this executor does not expose queue_on_teleport")
 end
