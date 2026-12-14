@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.83
+--// Lucid Panel v6.0.84
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -742,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.83",
+    Text                   = "LUCID PANEL  •  v6.0.84",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -8905,7 +8905,7 @@ state.refreshNormalEmoteReverseAccents=function()
     end
 end
 local loadEmoteResults
-local function createEmoteResult(id,name,parent,isEquipped)
+local function createEmoteResult(id,name,parent,isEquipped,isCatalogEmote)
     local row=create("Frame",{Size=UDim2.new(1,-4,0,emoteRowHeight),BackgroundTransparency=1,Parent=parent or emoteResults})
     local key=tostring(id)
     local favoriteKey=emoteFavoriteKey(id)
@@ -8937,7 +8937,9 @@ local function createEmoteResult(id,name,parent,isEquipped)
         TextColor3=Color3.fromRGB(210,200,230),TextSize=13,Font=Enum.Font.GothamBold,Parent=row})
     create("UICorner",{CornerRadius=UDim.new(0,5),Parent=context})
     local function openContext()
-        if state.openEmoteContextMenu then state.openEmoteContextMenu({id=id,name=name},context) end
+        if state.openEmoteContextMenu then
+            state.openEmoteContextMenu({id=id,name=name,isCatalogEmote=isCatalogEmote},context)
+        end
     end
     context.MouseButton1Click:Connect(openContext)
     button.MouseButton2Click:Connect(openContext)
@@ -9106,13 +9108,22 @@ state.initializeEmoteCollections=function()
         for _,child in ipairs(body:GetChildren()) do child:Destroy() end
         if menuMode=="emote" and menuItem then
             title.Text=tostring(menuItem.name)
-            menuLabel("Choose lists — one emote can belong to several",0,22)
-            local list=create("ScrollingFrame",{Size=UDim2.new(1,0,0,146),Position=UDim2.fromOffset(0,26),
+            local states=state.emoteStatesApi
+            local canSetState=states and states.getItemValue(menuItem)
+            local offset=canSetState and 30 or 0
+            if canSetState then
+                local setState=small(body,"Set as State",UDim.new(1,0),UDim2.fromOffset(0,0),function()
+                    menuMode="state"; renderMenu()
+                end)
+                setState.ZIndex=182
+            end
+            menuLabel("Choose lists — one emote can belong to several",offset,22)
+            local list=create("ScrollingFrame",{Size=UDim2.new(1,0,0,146-offset),Position=UDim2.fromOffset(0,26+offset),
                 BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.new(),
                 ZIndex=182,Parent=body})
             local presetNames=names()
             list.CanvasSize=UDim2.fromOffset(0,#presetNames*29)
-            if #presetNames==0 then menuLabel("Create a named emote list in Presets first",38,48) end
+            if #presetNames==0 then menuLabel("Create a named emote list in Presets first",38+offset,48) end
             for index,name in ipairs(presetNames) do
                 local added=contains(state.emoteCollections[name],menuItem)~=nil
                 local choice=small(list,(added and "[x] " or "[ ] ")..name,UDim.new(1,-4),
@@ -9125,6 +9136,25 @@ state.initializeEmoteCollections=function()
                 state.emoteModuleTabs.set("Presets")
             end)
             manage.ZIndex=182
+        elseif menuMode=="state" and menuItem and state.emoteStatesApi then
+            local states,item=state.emoteStatesApi,menuItem
+            title.Text="Set as State"
+            local emoteName=menuLabel(item.name,0,23)
+            emoteName.TextWrapped=false; emoteName.TextTruncate=Enum.TextTruncate.AtEnd
+            for index,slot in ipairs(states.slots) do
+                local column=(index-1)%3
+                local row=math.floor((index-1)/3)
+                local choice=small(body,slot.label or slot.key,UDim.new(1/3,-4),
+                    UDim2.new(column/3,2,0,29+row*32),function()
+                        closeMenu()
+                        states.setItem(slot,item)
+                    end)
+                choice.ZIndex=182
+            end
+            local back=small(body,"Back",UDim.new(1,0),UDim2.fromOffset(0,130),function()
+                menuMode="emote"; renderMenu()
+            end)
+            back.ZIndex=182
         elseif menuMode=="preset" and menuPreset then
             local original=menuPreset
             title.Text="Preset: "..original
@@ -9146,6 +9176,7 @@ state.initializeEmoteCollections=function()
     state.openEmoteContextMenu=function(rawItem,anchor)
         local item=cleanItem(rawItem)
         if not item then return end
+        item.isCatalogEmote=rawItem.isCatalogEmote==true
         menuMode="emote"; menuItem=item; menuPreset=nil; openPopup(anchor)
     end
     local function openPresetMenu(name,anchor)
@@ -9463,7 +9494,7 @@ state.initializePlayerEmoteBrowser=function()
             if state.emoteSearch.rank(item.name,query) then table.insert(matches,item) end
         end
         state.emoteSearch.sort(matches,query,true)
-        for _,item in ipairs(matches) do createEmoteResult(item.id,item.name,nil,item.equipped) end
+        for _,item in ipairs(matches) do createEmoteResult(item.id,item.name,nil,item.equipped,true) end
         status.Text=query=="" and librarySummary
             or (#matches>0 and ("Player emotes: "..#matches) or "No emotes match this filter.")
     end
@@ -9703,7 +9734,7 @@ loadEmoteResults=function(append)
             end
         end
         state.emoteSearch.sort(filtered,requestQuery)
-        for _,item in ipairs(filtered) do createEmoteResult(item.id,item.name) end
+        for _,item in ipairs(filtered) do createEmoteResult(item.id,item.name,nil,nil,true) end
         if not append then
             state.emoteSearchCache[cacheKey]={savedAt=os.time(),items=cacheItems}
             local cacheKeys={}; for key,entry in pairs(state.emoteSearchCache) do table.insert(cacheKeys,{key=key,time=tonumber(entry.savedAt) or 0}) end
@@ -10065,7 +10096,8 @@ state.initializeEmoteStudio=function(api)
         LayoutOrder=nextOrder(),Parent=currentSection})
     local stateLabels,stateSpeedBoxes={},{}
     local selectedPresetLabel
-    local stateOriginals={}
+    local stateOriginals,appliedBySlot={},{}
+    local individualStates,slotRequests={},{}
     local stateRevision=0
     local boundAnimator,stateTrackConnection
     local loadedStateClips={}
@@ -10113,8 +10145,9 @@ state.initializeEmoteStudio=function(api)
         if id and id:match("^[1-9]%d*$") then return id end
         if type(value)~="string" then return end
         local url=value:lower():match("^%s*(.-)%s*$")
-        return url:match("^https?://www%.roblox%.com/catalog/([1-9]%d*)[/%?#]")
+        id=url:match("^https?://www%.roblox%.com/catalog/([1-9]%d*)[/%?#]")
             or url:match("^https?://www%.roblox%.com/catalog/([1-9]%d*)$")
+        return id,id~=nil
     end
     local function loadableStateClip(animator,id,isCurrent)
         if loadedStateClips[id] then return true end
@@ -10132,29 +10165,33 @@ state.initializeEmoteStudio=function(api)
         if ready then loadedStateClips[id]=true end
         return ready
     end
-    local function resolveStateClip(animator,humanoid,id,isCurrent)
+    local function resolveStateClip(animator,humanoid,id,isCatalogEmote,isCurrent)
         local clipId=state.emoteClipIds[id]
-        if not clipId then
-            if loadableStateClip(animator,id,isCurrent) then return id end
-            if not isCurrent() then return end
+        if not clipId and not isCatalogEmote and not loadedStateClips[id] then
             local infoOk,info=pcall(function()
                 return game:GetService("MarketplaceService"):GetProductInfoAsync(tonumber(id),Enum.InfoType.Asset)
             end)
-            if not isCurrent() or not infoOk or not info or info.AssetTypeId~=Enum.AssetType.EmoteAnimation.Value then return end
+            if not isCurrent() then return end
+            isCatalogEmote=infoOk and info and info.AssetTypeId==Enum.AssetType.EmoteAnimation.Value
+        end
+        if not clipId and not isCatalogEmote then
+            if loadableStateClip(animator,id,isCurrent) then return id end
+            return nil,"Roblox couldn't load this animation"
         end
         if humanoid.RigType==Enum.HumanoidRigType.R6 then return nil,"requires R15" end
         if not clipId then
             local ok,asset=pcall(function() return game:GetService("InsertService"):LoadAsset(tonumber(id)) end)
-            if not ok or not asset then return nil,"play this emote once, then Apply" end
+            if not ok or not asset then return nil,"Roblox couldn't open this emote. If it plays in All, play it once and retry Set." end
             -- Inspect the permitted emote asset without parenting it or running its contents.
             local animation=asset:IsA("Animation") and asset or asset:FindFirstChildWhichIsA("Animation",true)
             clipId=animation and stateAssetId(animation.AnimationId)
             asset:Destroy()
         end
-        if isCurrent() and clipId and loadableStateClip(animator,clipId,isCurrent) then
+        if isCurrent() and clipId and clipId~=id and loadableStateClip(animator,clipId,isCurrent) then
             state.emoteClipIds[id]=clipId
             return clipId
         end
+        return nil,"Roblox couldn't load the emote's animation"
     end
     local function applyStateTrackSettings(animationTrack)
         local applied=stateOriginals[animationTrack.Animation]
@@ -10169,98 +10206,147 @@ state.initializeEmoteStudio=function(api)
         table.clear(loadedStateClips)
         if animator then stateTrackConnection=animator.AnimationPlayed:Connect(applyStateTrackSettings) end
     end
+    local function restoreSlot(key)
+        local applied=appliedBySlot[key]
+        if not applied then return end
+        stateOriginals[applied.animation]=nil
+        appliedBySlot[key]=nil
+        if applied.animation.Parent then applied.animation.AnimationId=applied.original end
+    end
     local function restoreStates()
         stateRevision+=1
+        table.clear(slotRequests)
         bindStateAnimator(nil)
-        for animation,applied in pairs(stateOriginals) do
-            if animation.Parent then animation.AnimationId=applied.original end
-        end
-        table.clear(stateOriginals)
+        for key in pairs(appliedBySlot) do restoreSlot(key) end
     end
-    local function applyStates()
-        if not state.emotePresetEnabled then
-            restoreStates()
-            statesStatus.Text="Custom states ready"
+    local function applySlot(slot,done)
+        local key=slot.key
+        local value=individualStates[key] or (state.emotePresetEnabled and state.emoteStateAnimations[key])
+        local request={}
+        slotRequests[key]=request
+        if not value or value=="" then
+            restoreSlot(key)
+            done(nil)
             return
         end
-        stateRevision+=1
-        local revision=stateRevision
+        local id,isCatalogEmote=stateAssetId(value)
+        if not id then restoreSlot(key); done(false,"invalid animation ID"); return end
         local character=LocalPlayer.Character
         local animate=character and character:FindFirstChild("Animate")
         local humanoid=character and character:FindFirstChildOfClass("Humanoid")
         local animator=humanoid and humanoid:FindFirstChildOfClass("Animator")
-        if not animate or not animator then statesStatus.Text="Character animations unavailable"; return end
+        if not animate or not animator then done(false,"character animations unavailable"); return end
+        local animation=findStateAnimation(animate,slot)
+        if not animation then restoreSlot(key); done(false,"slot unavailable on this rig"); return end
         bindStateAnimator(animator)
         local function isCurrent()
-            return revision==stateRevision and screenGui.Parent and character==LocalPlayer.Character and animator.Parent==humanoid
+            return slotRequests[key]==request and screenGui.Parent and character==LocalPlayer.Character and animator.Parent==humanoid
         end
-        local entries,requests={},{}
-        local remaining=0
-        for _,slot in ipairs(animationSlots) do
-            local value=state.emoteStateAnimations[slot.key]
-            if value and value~="" then
-                local id=stateAssetId(value)
-                local animation=findStateAnimation(animate,slot)
-                table.insert(entries,{slot=slot,id=id,animation=animation})
-                if animation and id and not requests[id] then
-                    requests[id]={}
-                    remaining+=1
-                end
-            end
-        end
-        local function commit()
+        task.defer(function()
             if not isCurrent() then return end
-            local resolved,failed={},{}
-            local appliedCount=0
-            for _,entry in ipairs(entries) do
-                local result=requests[entry.id]
-                if result and result.clipId and entry.animation and entry.animation.Parent then
-                    resolved[entry.animation]=true
-                    local previous=stateOriginals[entry.animation]
-                    entry.original=previous and previous.original or entry.animation.AnimationId
-                    stateOriginals[entry.animation]=entry
-                    local contentId="rbxassetid://"..result.clipId
-                    if entry.animation.AnimationId~=contentId then entry.animation.AnimationId=contentId end
-                    appliedCount+=1
-                else
-                    local label=entry.slot.label or entry.slot.key
-                    table.insert(failed,result and result.reason and (label.." ("..result.reason..")") or label)
-                end
+            local ok,clipId,reason=pcall(resolveStateClip,animator,humanoid,id,isCatalogEmote,isCurrent)
+            if not isCurrent() then return end
+            if not ok or not clipId or not animation.Parent then
+                restoreSlot(key)
+                done(false,ok and reason or "animation unavailable")
+                return
             end
-            for animation,applied in pairs(stateOriginals) do
-                if not resolved[animation] then
-                    if animation.Parent then animation.AnimationId=applied.original end
-                    stateOriginals[animation]=nil
-                end
+            local applied=appliedBySlot[key]
+            if not applied or applied.animation~=animation then
+                restoreSlot(key)
+                applied={animation=animation,slot=slot,original=animation.AnimationId}
+                appliedBySlot[key]=applied
+                stateOriginals[animation]=applied
             end
-            if #entries==0 then statesStatus.Text="Set an animation or emote ID to apply a state"; return end
-            statesStatus.Text="State animations applied: "..appliedCount
-            if #failed>0 then statesStatus.Text..=" | Using defaults for "..table.concat(failed,", ") end
-        end
-        if remaining==0 then commit(); return end
+            local contentId="rbxassetid://"..clipId
+            if animation.AnimationId~=contentId then animation.AnimationId=contentId end
+            done(true)
+        end)
+    end
+    local function applyStates(onlySlot,notify)
+        stateRevision+=1
+        local revision=stateRevision
         statesStatus.Text="Checking state animations…"
-        for id,result in pairs(requests) do
-            task.defer(function()
-                if isCurrent() then
-                    local ok,clipId,reason=pcall(resolveStateClip,animator,humanoid,id,isCurrent)
-                    if ok then result.clipId,result.reason=clipId,reason end
-                end
+        if onlySlot then
+            local name=onlySlot.label or onlySlot.key
+            applySlot(onlySlot,function(ok,reason)
+                local message=ok and (name.." animation set") or (name.." uses its default animation")
+                if reason then message..=" — "..reason end
+                if revision==stateRevision then statesStatus.Text=message end
+                if notify then notifyLucid("Emote state",message,
+                    ok and Color3.fromRGB(75,210,120) or Color3.fromRGB(235,175,70)) end
+            end)
+            return
+        end
+        local remaining,appliedCount,failed=#animationSlots,0,{}
+        for _,slot in ipairs(animationSlots) do
+            applySlot(slot,function(ok,reason)
+                if ok then appliedCount+=1 end
+                if ok==false then table.insert(failed,(slot.label or slot.key)..(reason and (" ("..reason..")") or "")) end
                 remaining-=1
-                if remaining==0 then commit() end
+                if remaining==0 and revision==stateRevision then
+                    statesStatus.Text="State animations applied: "..appliedCount
+                    if #failed>0 then statesStatus.Text..=" | Using defaults for "..table.concat(failed,", ") end
+                end
             end)
         end
     end
+    local function refreshSlotLabel(slot)
+        local id=stateAssetId(state.emoteStateAnimations[slot.key])
+        stateLabels[slot.key].Text=(slot.label or slot.key)..": "..(id or "Default")
+    end
+    local function setIndividualState(slot,value,notify)
+        local id,isCatalogEmote=stateAssetId(value)
+        if not id then return false end
+        local savedValue=isCatalogEmote and ("https://www.roblox.com/catalog/"..id) or id
+        individualStates[slot.key]=savedValue
+        state.emoteStateAnimations[slot.key]=savedValue
+        refreshSlotLabel(slot)
+        saveGlobalEmoteFavorites()
+        applyStates(slot,notify)
+        return true
+    end
+    local function revertIndividualState(slot)
+        individualStates[slot.key]=nil
+        state.emoteStateAnimations[slot.key]=""
+        state.emoteStateSpeeds[slot.key]=1
+        refreshSlotLabel(slot)
+        stateSpeedBoxes[slot.key].Text="1.0"
+        saveGlobalEmoteFavorites()
+        applyStates(slot)
+    end
+    local function getStateItemValue(item)
+        if item.customKey then
+            local custom=state.emoteCustoms[item.customKey]
+            if custom and custom.type~="keyframes" then return custom.id end
+        elseif item.isCatalogEmote and item.id then
+            return "https://www.roblox.com/catalog/"..item.id
+        else
+            return item.id
+        end
+    end
+    state.emoteStatesApi={
+        slots=animationSlots,
+        getItemValue=getStateItemValue,
+        setItem=function(slot,item)
+            if not setIndividualState(slot,getStateItemValue(item),true) then
+                notifyLucid("Emote state","This emote has no animation asset ID",Color3.fromRGB(235,175,70))
+            end
+        end,
+    }
     local function loadStateValues(preset)
         state.emoteStateAnimations=table.clone(preset.animations or {})
         state.emoteStateSpeeds=table.clone(preset.speeds or {})
         for _,slot in ipairs(animationSlots) do
-            local id=state.emoteStateAnimations[slot.key]
-            stateLabels[slot.key].Text=(slot.label or slot.key)..": "..(id and id~="" and tostring(id) or "None")
+            refreshSlotLabel(slot)
             stateSpeedBoxes[slot.key].Text=string.format("%.1f",tonumber(state.emoteStateSpeeds[slot.key]) or 1)
         end
     end
     local _,_,setPresetAnimationsEnabled=createToggle("Enable Preset Animations",nextOrder(),false,function(on)
-        state.emotePresetEnabled=on; applyStates()
+        state.emotePresetEnabled=on
+        table.clear(individualStates)
+        if on then applyStates()
+        else restoreStates(); statesStatus.Text="Custom states ready" end
     end)
     local copyRow=rowFrame(nextOrder(),30)
     local playerNameBox=styledBox(copyRow,{Size=UDim2.new(1,-122,0,26),Text="",PlaceholderText="Player name"})
@@ -10289,7 +10375,7 @@ state.initializeEmoteStudio=function(api)
         loadStateValues(copied)
         playerNameBox.Text=player.Name
         presetNameBox.PlaceholderText=player.Name.." animations"
-        if state.emotePresetEnabled then applyStates()
+        if state.emotePresetEnabled then setPresetAnimationsEnabled(true,true)
         else statesStatus.Text="Copied from @"..player.Name.." — press Apply" end
     end
     local function saveCurrentStates()
@@ -10309,13 +10395,13 @@ state.initializeEmoteStudio=function(api)
     presetNameBox.FocusLost:Connect(function(enterPressed) if enterPressed then saveCurrentStates() end end)
     for _,slot in ipairs(animationSlots) do
         local stateName=slot.key
-        local displayName=slot.label or stateName
         if state.emoteStateAnimations[stateName]==nil then state.emoteStateAnimations[stateName]="" end
         if state.emoteStateSpeeds[stateName]==nil then state.emoteStateSpeeds[stateName]=1 end
-        local label=create("TextLabel",{Size=UDim2.new(1,0,0,22),BackgroundTransparency=1,Text=displayName..": "..(state.emoteStateAnimations[stateName]~="" and state.emoteStateAnimations[stateName] or "None"),
+        local label=create("TextLabel",{Size=UDim2.new(1,0,0,22),BackgroundTransparency=1,Text="",TextTruncate=Enum.TextTruncate.AtEnd,
             TextColor3=Color3.fromRGB(210,205,220),TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,
             LayoutOrder=nextOrder(),Parent=currentSection})
         stateLabels[stateName]=label
+        refreshSlotLabel(slot)
         local speedRow=rowFrame(nextOrder(),26)
         create("TextLabel",{Size=UDim2.new(0,38,1,0),BackgroundTransparency=1,Text="Spd:",TextColor3=Color3.fromRGB(170,165,185),
             TextSize=9,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,Parent=speedRow})
@@ -10327,14 +10413,24 @@ state.initializeEmoteStudio=function(api)
             stateSpeedBox.Text=string.format("%.1f",state.emoteStateSpeeds[stateName]); saveGlobalEmoteFavorites()
         end)
         local row=rowFrame(nextOrder(),28)
-        local idBox=styledBox(row,{Size=UDim2.new(1,-52,0,26),Text="",PlaceholderText="Animation or emote ID"})
-        local setButton=create("TextButton",{Size=UDim2.new(0,46,0,26),Position=UDim2.new(1,-46,0,0),BackgroundColor3=Color3.fromRGB(48,105,62),BorderSizePixel=0,
+        local idBox=styledBox(row,{Size=UDim2.new(1,-98,0,26),Text="",PlaceholderText="Animation or emote ID"})
+        local setButton=create("TextButton",{Size=UDim2.fromOffset(40,26),Position=UDim2.new(1,-94,0,0),BackgroundColor3=Color3.fromRGB(48,105,62),BorderSizePixel=0,
             Text="Set",TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=row})
+        local revertButton=create("TextButton",{Size=UDim2.fromOffset(50,26),Position=UDim2.new(1,-50,0,0),BackgroundColor3=Color3.fromRGB(117,47,59),BorderSizePixel=0,
+            Text="Revert",TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=row})
         create("UICorner",{CornerRadius=UDim.new(0,5),Parent=setButton})
-        setButton.MouseButton1Click:Connect(function()
-            local id=stateAssetId(idBox.Text)
-            if not id then idBox.Text="Invalid ID"; return end
-            state.emoteStateAnimations[stateName]=id; label.Text=displayName..": "..id; idBox.Text=""; saveGlobalEmoteFavorites(); applyStates()
+        create("UICorner",{CornerRadius=UDim.new(0,5),Parent=revertButton})
+        local function submitState()
+            local value=idBox.Text:match("^%s*(.-)%s*$")
+            if value=="" then value=state.emoteStateAnimations[stateName] end
+            if setIndividualState(slot,value) then idBox.Text=""
+            else statesStatus.Text="Enter a valid animation or emote ID" end
+        end
+        setButton.Activated:Connect(submitState)
+        idBox.FocusLost:Connect(function(enterPressed) if enterPressed then submitState() end end)
+        revertButton.Activated:Connect(function()
+            idBox.Text=""
+            revertIndividualState(slot)
         end)
     end
     speedControl(currentSection)
@@ -10386,13 +10482,13 @@ state.initializeEmoteStudio=function(api)
     speedControl(state.emoteModuleTabs.favorites,true,state.emoteModuleTabs.favoriteStopRow)
     track(LocalPlayer.CharacterRemoving:Connect(restoreStates))
     track(LocalPlayer.CharacterAdded:Connect(function(character)
-        if not state.emotePresetEnabled then return end
+        if not state.emotePresetEnabled and not next(individualStates) then return end
         local humanoid=character:WaitForChild("Humanoid",5)
         if humanoid then humanoid:WaitForChild("Animator",5) end
         character:WaitForChild("Animate",5)
-        if screenGui.Parent and character==LocalPlayer.Character and state.emotePresetEnabled then applyStates() end
+        if screenGui.Parent and character==LocalPlayer.Character and (state.emotePresetEnabled or next(individualStates)) then applyStates() end
     end))
-    addCleanup(restoreStates)
+    addCleanup(function() restoreStates(); state.emoteStatesApi=nil end)
 end
 state.initializeEmoteStudio({play=playEmote,getTrack=function() return emoteTrack end})
 
@@ -14183,7 +14279,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.83 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.84 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -14681,6 +14777,9 @@ state.initializeHomeDashboard=function()
     end,Color3.fromRGB(48,88,105))
     actionButton("Load Selected Profile",function(button) loadNamedProfile(button) end)
     actionButton("Disable All Active Features",function(button)
+        if not activeFeatures["Enable Preset Animations"] and toggleRegistry["Enable Preset Animations"] then
+            toggleRegistry["Enable Preset Animations"](false,true)
+        end
         for name,enabled in pairs(activeFeatures) do
             if enabled and toggleRegistry[name] then pcall(toggleRegistry[name],false) end
         end
@@ -16033,7 +16132,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.83] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.84] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.83] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.84] Loaded, but this executor does not expose queue_on_teleport")
 end
