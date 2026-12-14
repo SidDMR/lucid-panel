@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.79
+--// Lucid Panel v6.0.80
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -741,7 +741,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.79",
+    Text                   = "LUCID PANEL  •  v6.0.80",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -1020,6 +1020,7 @@ local function createCategory(name, order, openByDefault)
             collapseDockButton.Text="-"; dock.Visible=true
         end,
         setDetached = setDetached,
+        setPinned = setPinned,
         isOpen = function() return open end,
         setOpen = function(value)
             open = value
@@ -14045,7 +14046,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.79 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.80 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -14764,6 +14765,7 @@ state.initializeCommandConsole=function()
             {command="!loopgoto <player>",description="Continuously follow a player"},
             {command="!migraine",description="Apply Migraine Comfort lighting"},
             {command="!open <section>",description="In chat, use open emotes.exe for a tab or open emotes.d to detach it"},
+            {command="!pin emotes.d",description="Detach and pin a tab by name, such as emotes.d or waypoints.d"},
             {command="!panel",description="Show or hide the main Lucid panel"},
             {command="!reload lucid.exe",description="Refresh the running Lucid interface"},
             {command="!return",description="Return to the previous teleport position"},
@@ -15089,13 +15091,18 @@ state.initializeCommandConsole=function()
             if unloadDex then unloadDex(); finish(true,"Unloading Dex++ Explorer")
             else finish(false,"Dex++ unload unavailable") end
             return
-        elseif command=="open" then
+        elseif command=="open" or command=="pin" then
             local target,meta,mode=resolveOpenTarget(rest)
+            if command=="pin" and mode~="detached" then
+                finish(false,"Use pin <tab>.d, for example pin emotes.d")
+                return
+            end
             if not target then finish(false,"Unknown tab. Try open emotes.exe or open emotes.d"); return end
             if mode=="detached" then
                 if meta.body.Parent==meta.wrapper then meta.setDetached(true) end
+                if command=="pin" then meta.setPinned(true) end
                 meta.revealDock()
-                finish(true,"Opened "..target.." detached")
+                finish(true,command=="pin" and ("Pinned "..target) or ("Opened "..target.." detached"))
                 return
             elseif meta and meta.body.Parent~=meta.wrapper then
                 meta.revealDock()
@@ -15297,6 +15304,10 @@ state.initializeCommandConsole=function()
         local token=normalize(first)
         if token=="" then return false end
         if token=="reload" then return isInterfaceRefreshCommand(raw) end
+        if token=="pin" then
+            local target,_,mode=resolveOpenTarget(rest)
+            return first:lower()=="pin" and target~=nil and mode=="detached"
+        end
         if (shortCommandAliases[token] or token)=="open" and prefix~="!" then
             local verb=first:lower()
             if verb~="open" and verb~="op" then return false end
@@ -15872,7 +15883,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.79] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.80] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.79] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.80] Loaded, but this executor does not expose queue_on_teleport")
 end
