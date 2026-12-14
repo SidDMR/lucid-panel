@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.73
+--// Lucid Panel v6.0.74
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -741,7 +741,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.73",
+    Text                   = "LUCID PANEL  •  v6.0.74",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -9279,7 +9279,7 @@ state.initializePlayerEmoteBrowser=function()
     end)
     local filterRow=rowFrame(nextOrder(),30)
     local filterBox=styledBox(filterRow,{Size=UDim2.new(1,0,0,26),Text="",PlaceholderText="Filter this player's emotes..."})
-    local status=create("TextLabel",{Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,
+    local status=create("TextLabel",{Size=UDim2.new(1,0,0,36),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,
         Text="Enter yourself or another player currently in this server.",TextWrapped=true,
         TextColor3=Color3.fromRGB(165,155,185),TextSize=10,Font=Enum.Font.Gotham,
         TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
@@ -9301,31 +9301,41 @@ state.initializePlayerEmoteBrowser=function()
     local inventoryPromptPending=false
     local inventoryConsentConnection
 
-    local function fetchInventoryPage(url)
-        local body,httpStatus
-        if type(request)=="function" then
-            local ok,response=pcall(request,{Url=url,Method="GET",Headers={Accept="application/json"}})
-            if ok and type(response)=="table" then
-                body=response.Body
-                httpStatus=tonumber(response.StatusCode)
-            end
+    local function decodeInventoryPage(body,httpStatus)
+        if httpStatus==401 or httpStatus==403 then
+            return nil,"inventory access restricted (HTTP "..httpStatus..")",true
         end
-        if not body and not httpStatus then
-            local ok,response=pcall(function() return game:HttpGet(url,true) end)
-            if ok then body=response
-            else httpStatus=tonumber(tostring(response):match("HTTP%s+(%d%d%d)")) end
+        if httpStatus==429 then return nil,"inventory rate limited; try again shortly",true end
+        if httpStatus and httpStatus>0 and (httpStatus<200 or httpStatus>=300) then
+            return nil,"inventory request failed (HTTP "..httpStatus..")"
         end
-        if httpStatus==401 or httpStatus==403 then return nil,"inventory access restricted" end
-        if httpStatus==429 then return nil,"inventory rate limited; try again shortly" end
         if type(body)=="string" then
             local ok,data=pcall(function() return HttpService:JSONDecode(body) end)
             if ok and type(data)=="table" then
                 if type(data.data)=="table" then return data end
                 local err=type(data.errors)=="table" and data.errors[1]
-                if type(err)=="table" and tonumber(err.code)==3 then return nil,"inventory access restricted" end
+                if type(err)=="table" and tonumber(err.code)==3 then return nil,"inventory access restricted",true end
             end
         end
         return nil,"inventory unavailable"
+    end
+
+    local function fetchInventoryPage(url)
+        local requestHttp=type(request)=="function" and request or http_request
+        local requestProblem
+        if type(requestHttp)=="function" then
+            local ok,response=pcall(requestHttp,{Url=url,Method="GET",Headers={Accept="application/json"}})
+            if ok and type(response)=="table" then
+                local data,problem,terminal=decodeInventoryPage(response.Body,tonumber(response.StatusCode))
+                if data or terminal then return data,problem,terminal end
+                requestProblem=problem
+            end
+        end
+        local ok,response=pcall(function() return game:HttpGet(url,true) end)
+        if ok then return decodeInventoryPage(response) end
+        local statusCode=tonumber(tostring(response):match("HTTP%s*[:=]?%s*(%d%d%d)"))
+        if statusCode then return decodeInventoryPage(nil,statusCode) end
+        return nil,requestProblem or "inventory unavailable"
     end
 
     local function inventoryItem(entry)
@@ -9337,18 +9347,23 @@ state.initializePlayerEmoteBrowser=function()
 
     local function loadPublicInventory(userId,addItem,isCurrent)
         local base="https://inventory.roblox.com/v2/users/"..userId.."/inventory"
-        local endpoint=base.."?assetTypes=EmoteAnimation&limit=100&sortOrder=Asc"
+        local endpoint=base.."/61?limit=100&sortOrder=Asc"
         local cursor
         local seenCursors={}
         local count=0
         for page=1,pageLimit do
             local url=cursor and (endpoint.."&cursor="..HttpService:UrlEncode(cursor)) or endpoint
-            local data,problem=fetchInventoryPage(url)
+            local data,problem,terminal=fetchInventoryPage(url)
             if not isCurrent() then return count,"cancelled" end
-            if page==1 and problem=="inventory unavailable" then
-                endpoint=base.."/61?limit=100&sortOrder=Asc"
-                data,problem=fetchInventoryPage(endpoint)
+            local empty=data and next(data.data)==nil and not (type(data.nextPageCursor)=="string" and data.nextPageCursor~="")
+            if page==1 and not terminal and (not data or empty) then
+                local alternate=base.."?assetTypes=EmoteAnimation&limit=100&sortOrder=Asc"
+                local alternateData,alternateProblem,alternateTerminal=fetchInventoryPage(alternate)
                 if not isCurrent() then return count,"cancelled" end
+                if alternateData or alternateTerminal or not data then
+                    data,problem=alternateData,alternateProblem
+                    endpoint=alternate
+                end
             end
             if not data then
                 return count,(count>0 and "partial inventory; " or "")..problem
@@ -9501,8 +9516,10 @@ state.initializePlayerEmoteBrowser=function()
             if not isCurrent() then return end
             local count,problem=loadPublicInventory(player.UserId,addItem,isCurrent)
             if not isCurrent() then return end
+            local inventorySource="public inventory"
             if player==LocalPlayer and (count==0 or problem) then
                 problem=loadOwnInventory(addItem,isCurrent)
+                if not problem then inventorySource="Roblox inventory" end
             end
             if not isCurrent() then return end
             state.playerEmoteBrowserResults=results
@@ -9511,7 +9528,7 @@ state.initializePlayerEmoteBrowser=function()
             local ownedCount=#results-equippedCount
             loadButton.Text="Load"
             librarySummary=string.format("%s — %d equipped, %d unequipped%s",player.Name,equippedCount,ownedCount,
-                problem and (" | "..problem) or "")
+                problem and (" | "..problem) or (" | "..inventorySource.." loaded"))
             status.Text=librarySummary
             if state.emoteModuleTabs.active=="Player" then renderPlayerEmotes() end
         end)
@@ -13929,7 +13946,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.73 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.74 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15732,7 +15749,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.73] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.74] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.73] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.74] Loaded, but this executor does not expose queue_on_teleport")
 end
