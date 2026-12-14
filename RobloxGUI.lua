@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.87
+--// Lucid Panel v6.0.88
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -742,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.87",
+    Text                   = "LUCID PANEL  •  v6.0.88",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -3361,6 +3361,48 @@ create("TextLabel", {
 --  SECTION 7 ─ AUTOCLICK modes + Keybind
 -- ════════════════════════════════════════════════════════════
 sectionLabel("AutoClick", nextOrder())
+
+do
+    local function addMouseHold(label,press,release)
+        local held=false
+        local pendingRelease=false
+        local revision=0
+        local setToggle
+        local function releaseHeld()
+            if not held and not pendingRelease then return end
+            held=false
+            local ok,result=pcall(release)
+            pendingRelease=not ok or result==false or (type(isrbxactive)=="function" and not isrbxactive())
+        end
+        local _,_,setter=createToggle(label,nextOrder(),false,function(on)
+            revision+=1
+            local request=revision
+            if not on then releaseHeld(); return end
+            task.defer(function()
+                if request~=revision or not screenGui.Parent or held then return end
+                local supported=type(press)=="function" and type(release)=="function"
+                local focused=type(isrbxactive)~="function" or isrbxactive()
+                if supported and focused then
+                    local ok,result=pcall(press)
+                    if ok and result~=false then held=true; return end
+                end
+                setToggle(false,true)
+                notifyLucid(label,supported and "Mouse hold requires a focused Roblox window" or "Mouse press and release are unavailable",
+                    Color3.fromRGB(235,175,70))
+            end)
+        end)
+        setToggle=setter
+        track(UserInputService.WindowFocusReleased:Connect(function()
+            if activeFeatures[label] then setToggle(false,true) end
+        end))
+        track(UserInputService.WindowFocused:Connect(function()
+            if pendingRelease and not held then releaseHeld() end
+        end))
+        addCleanup(function() revision+=1; releaseHeld() end)
+    end
+    addMouseHold("Hold Mouse 1",mouse1press,mouse1release)
+    addMouseHold("Hold Mouse 2",mouse2press,mouse2release)
+end
 
 local _, acFireToggle = createToggle("Enable AutoClick", nextOrder(), false, function(on)
     state.autoclickEnabled = on
@@ -11192,6 +11234,8 @@ local function saveNamedProfile(button,profileOverride,silent,highlightsOnly)
     payload.toggles["Extend Selected Player Limb"]=nil
     payload.toggles["Extend All Players"]=nil
     payload.toggles["Bat Click + Re-equip"]=nil -- Never start attacks from a saved profile.
+    payload.toggles["Hold Mouse 1"]=nil
+    payload.toggles["Hold Mouse 2"]=nil
     local encodedOk, encoded = pcall(function() return HttpService:JSONEncode(payload) end)
     if encodedOk and readfile and (not isfile or isfile(profilePath)) then
         local backupPath=profilePath:gsub("%.json$","_backup.json")
@@ -11370,6 +11414,7 @@ loadNamedProfile = function(button, preferRememberedLayout)
     table.sort(toggleNames)
     for _,name in ipairs(toggleNames) do
         local savedToggle=(payload.toggles or {})[name]
+        if name=="Hold Mouse 1" or name=="Hold Mouse 2" then savedToggle=nil end
         if name=="Bat Click + Re-equip" then savedToggle=nil end
         if savedToggle==nil and name=="Noclip" then
             savedToggle=(payload.toggles or {})["Enable Noclip"]
@@ -14437,7 +14482,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.87 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.88 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15051,7 +15096,7 @@ state.initializeCommandConsole=function()
     local toggleCommandAliases={
         esp="ESP All",ea="ESP All",headless="Local Headless",hl="Local Headless",noclip="Noclip",antifling="Enable Anti-Fling",airwalk="Enable Air Walk",freeze="Freeze Me",
         jumping="Enable Jumping",doublejump="Double Jump",infjump="Enable Inf. Jump",shiftlock="Enable Shift Lock Option",clicktp="Left Alt + Click TP",
-        autoclick="Enable AutoClick",batmacro="Bat Click + Re-equip",partycomfort="Remove Party Mode Effects",cleanlighting="Clean Lighting (Always)",spawnpoint="Return Where I Died",respawnondeath="Return Where I Died",rod="Return Where I Died",recovery="Character Recovery Loop",
+        holdmouse1="Hold Mouse 1",holdmouse2="Hold Mouse 2",autoclick="Enable AutoClick",batmacro="Bat Click + Re-equip",partycomfort="Remove Party Mode Effects",cleanlighting="Clean Lighting (Always)",spawnpoint="Return Where I Died",respawnondeath="Return Where I Died",rod="Return Where I Died",recovery="Character Recovery Loop",
         camerashake="Remove Camera Shake",unlockmouse="Unlock Mouse",photomode="Photo Mode — Clean Freecam",
         isolate="Photo Isolation — Hide Other Players",hideplayers="Hide Named Players",
         comfortlock="Lock Comfort Preset",brighteffects="Disable Bright Effects",
@@ -16210,7 +16255,7 @@ state.sendAutoMouseClick=function(x,y,useExecutorCursor)
 end
 task.spawn(function()
     while screenGui.Parent do
-        if state.autoclickEnabled and not state.wormBatMacroEnabled then
+        if state.autoclickEnabled and not state.wormBatMacroEnabled and not activeFeatures["Hold Mouse 1"] then
             local mode=state.autoclickMode or "Hybrid"
             if mode=="Tool" or mode=="Hybrid" then
                 local character=LocalPlayer.Character
@@ -16290,7 +16335,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.87] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.88] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.87] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.88] Loaded, but this executor does not expose queue_on_teleport")
 end
