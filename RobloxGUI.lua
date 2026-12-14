@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.90
+--// Lucid Panel v6.0.91
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -742,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.90",
+    Text                   = "LUCID PANEL  •  v6.0.91",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -10029,7 +10029,6 @@ emoteResults.LayoutOrder=nextOrder()
 emoteSpeedRow.LayoutOrder=100000
 
 state.initializeEmoteStudio=function(api)
-    local selectedPreset=nil
     local function smallButton(parent,textValue,callback,color)
         local button=create("TextButton",{Size=UDim2.new(1,0,0,28),BackgroundColor3=color or Color3.fromRGB(52,47,70),
             BorderSizePixel=0,Text=textValue,TextColor3=Color3.fromRGB(235,230,245),TextSize=10,Font=Enum.Font.GothamSemibold,
@@ -10354,7 +10353,7 @@ state.initializeEmoteStudio=function(api)
         TextWrapped=true,AutomaticSize=Enum.AutomaticSize.Y,
         LayoutOrder=nextOrder(),Parent=currentSection})
     local stateLabels,stateSpeedBoxes={},{}
-    local selectedPresetLabel
+    local refreshStatePresets
     local stateOriginals,appliedBySlot={},{}
     local individualStates,slotRequests={},{}
     local stateRevision=0
@@ -10641,8 +10640,7 @@ state.initializeEmoteStudio=function(api)
         local name=presetNameBox.Text:match("^%s*(.-)%s*$")
         if name=="" then statesStatus.Text="Enter a name to save a preset"; return end
         state.emoteStatePresets[name]={animations=table.clone(state.emoteStateAnimations),speeds=table.clone(state.emoteStateSpeeds)}
-        selectedPreset=name
-        if selectedPresetLabel then selectedPresetLabel.Text="State Preset: "..name end
+        if refreshStatePresets then refreshStatePresets() end
         presetNameBox.Text=""
         local saved=saveGlobalEmoteFavorites()
         statesStatus.Text=(saved and "Saved preset: " or "Session-only preset: ")..name
@@ -10706,37 +10704,58 @@ state.initializeEmoteStudio=function(api)
         speedControl(currentSection,true)
     end
     state.initializeEmoteCollections()
-    sectionLabel("Movement State Presets",nextOrder())
-    create("TextLabel",{Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,
-        Text="Apply a saved movement preset here. Copy and save animations from the States tab.",
-        TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextColor3=Color3.fromRGB(165,155,185),
-        TextSize=10,Font=Enum.Font.Gotham,LayoutOrder=nextOrder(),Parent=currentSection})
-    local selectRow=rowFrame(nextOrder(),30)
-    local presetSelect=create("TextButton",{Size=UDim2.new(1,-66,0,26),BackgroundColor3=Color3.fromRGB(52,47,70),
-        BorderSizePixel=0,Text="State Preset: Select...",TextColor3=Color3.fromRGB(235,230,245),
-        TextSize=10,Font=Enum.Font.GothamSemibold,Parent=selectRow})
-    selectedPresetLabel=presetSelect
-    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=presetSelect})
-    presetSelect.Activated:Connect(function()
-        local names={}; for name in pairs(state.emoteStatePresets) do table.insert(names,name) end; table.sort(names)
-        if #names==0 then presetSelect.Text="No presets saved"; return end
-        local index=table.find(names,selectedPreset) or 0
-        selectedPreset=names[index%#names+1]; presetSelect.Text="State Preset: "..selectedPreset
-    end)
-    local applyPreset=create("TextButton",{Size=UDim2.fromOffset(60,26),Position=UDim2.new(1,-60,0,0),
-        BackgroundColor3=Color3.fromRGB(48,105,62),BorderSizePixel=0,Text="Apply",
-        TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=selectRow})
-    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=applyPreset})
-    applyPreset.Activated:Connect(function()
-        local preset=selectedPreset and state.emoteStatePresets[selectedPreset]
-        if not preset then
-            notifyLucid("State presets","Select a preset first",Color3.fromRGB(235,175,70))
-            return
+    do
+        local list
+        local toggle=smallButton(currentSection,"v  Movement State Presets",function(button)
+            list.Visible=not list.Visible
+            button.Text=(list.Visible and "v  " or ">  ").."Movement State Presets"
+        end,Color3.fromRGB(54,46,76))
+        toggle.TextXAlignment=Enum.TextXAlignment.Left
+        create("UIPadding",{PaddingLeft=UDim.new(0,8),Parent=toggle})
+        list=create("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
+            BackgroundTransparency=1,LayoutOrder=nextOrder(),Parent=currentSection})
+        create("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4),Parent=list})
+        refreshStatePresets=function()
+            for _,child in ipairs(list:GetChildren()) do
+                if child:IsA("GuiObject") then child:Destroy() end
+            end
+            local names={}
+            for name,preset in pairs(state.emoteStatePresets) do
+                if type(name)=="string" and type(preset)=="table" then table.insert(names,name) end
+            end
+            table.sort(names,function(a,b)
+                local left,right=a:lower(),b:lower()
+                if left==right then return a<b end
+                return left<right
+            end)
+            if #names==0 then
+                create("TextLabel",{Size=UDim2.new(1,0,0,26),BackgroundTransparency=1,
+                    Text="Save a movement preset in States",TextColor3=Color3.fromRGB(165,155,185),
+                    TextSize=10,Font=Enum.Font.Gotham,Parent=list})
+                return
+            end
+            for index,name in ipairs(names) do
+                local row=create("Frame",{Size=UDim2.new(1,0,0,28),BackgroundTransparency=1,LayoutOrder=index,Parent=list})
+                local label=create("TextLabel",{Size=UDim2.new(1,-62,0,26),BackgroundColor3=Color3.fromRGB(44,39,60),
+                    BorderSizePixel=0,Text=name,TextColor3=Color3.fromRGB(235,230,245),TextSize=10,Font=Enum.Font.Gotham,
+                    TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
+                create("UICorner",{CornerRadius=UDim.new(0,5),Parent=label})
+                create("UIPadding",{PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,6),Parent=label})
+                local apply=create("TextButton",{Size=UDim2.fromOffset(56,26),Position=UDim2.new(1,-56,0,0),
+                    BackgroundColor3=Color3.fromRGB(48,105,62),BorderSizePixel=0,Text="Apply",
+                    TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=row})
+                create("UICorner",{CornerRadius=UDim.new(0,5),Parent=apply})
+                apply.Activated:Connect(function()
+                    local preset=state.emoteStatePresets[name]
+                    if not preset then return end
+                    loadStateValues(preset)
+                    setPresetAnimationsEnabled(true,true)
+                    notifyLucid(name,"State preset selected",Color3.fromRGB(75,210,120))
+                end)
+            end
         end
-        loadStateValues(preset)
-        setPresetAnimationsEnabled(true,true)
-        notifyLucid(selectedPreset,"State preset selected",Color3.fromRGB(75,210,120))
-    end)
+        refreshStatePresets()
+    end
     smallButton(currentSection,"Advanced / Sync Tools",function() state.emoteModuleTabs.set("Legacy") end,Color3.fromRGB(65,52,95))
     speedControl(state.emoteModuleTabs.favorites,true,state.emoteModuleTabs.favoriteStopRow)
     track(LocalPlayer.CharacterRemoving:Connect(restoreStates))
@@ -14547,7 +14566,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.90 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.91 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16401,7 +16420,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.90] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.91] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.90] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.91] Loaded, but this executor does not expose queue_on_teleport")
 end
