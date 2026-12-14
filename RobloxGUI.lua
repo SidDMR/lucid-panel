@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.88
+--// Lucid Panel v6.0.89
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -742,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.88",
+    Text                   = "LUCID PANEL  •  v6.0.89",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -3360,50 +3360,93 @@ create("TextLabel", {
 -- ════════════════════════════════════════════════════════════
 --  SECTION 7 ─ AUTOCLICK modes + Keybind
 -- ════════════════════════════════════════════════════════════
-sectionLabel("AutoClick", nextOrder())
-
 do
-    local function addMouseHold(label,press,release)
-        local held=false
-        local pendingRelease=false
-        local revision=0
-        local setToggle
-        local function releaseHeld()
-            if not held and not pendingRelease then return end
-            held=false
-            local ok,result=pcall(release)
-            pendingRelease=not ok or result==false or (type(isrbxactive)=="function" and not isrbxactive())
-        end
-        local _,_,setter=createToggle(label,nextOrder(),false,function(on)
-            revision+=1
-            local request=revision
-            if not on then releaseHeld(); return end
-            task.defer(function()
-                if request~=revision or not screenGui.Parent or held then return end
-                local supported=type(press)=="function" and type(release)=="function"
-                local focused=type(isrbxactive)~="function" or isrbxactive()
-                if supported and focused then
-                    local ok,result=pcall(press)
-                    if ok and result~=false then held=true; return end
-                end
-                setToggle(false,true)
-                notifyLucid(label,supported and "Mouse hold requires a focused Roblox window" or "Mouse press and release are unavailable",
-                    Color3.fromRGB(235,175,70))
-            end)
-        end)
-        setToggle=setter
-        track(UserInputService.WindowFocusReleased:Connect(function()
-            if activeFeatures[label] then setToggle(false,true) end
-        end))
-        track(UserInputService.WindowFocused:Connect(function()
-            if pendingRelease and not held then releaseHeld() end
-        end))
-        addCleanup(function() revision+=1; releaseHeld() end)
+    sectionLabel("Mouse",nextOrder())
+    local mode=0
+    local names={[0]="Off","Mouse 1 (Left)","Mouse 2 (Right)","Both"}
+    local held={}
+    local overSelector=false
+    local focused=true
+    local selector=create("TextButton",{Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(54,46,76),
+        BorderSizePixel=0,Text="Mouse Hold: Off",TextColor3=Color3.fromRGB(225,215,240),TextSize=11,
+        Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
+    create("UICorner",{CornerRadius=UDim.new(0,6),Parent=selector})
+    local function viaVirtualInput(index,down,pointer)
+        VirtualInputManager:SendMouseButtonEvent(pointer.X,pointer.Y,index-1,down,game,0)
     end
-    addMouseHold("Hold Mouse 1",mouse1press,mouse1release)
-    addMouseHold("Hold Mouse 2",mouse2press,mouse2release)
+    local function viaVirtualUser(index,down,pointer)
+        local camera=workspace.CurrentCamera
+        local frame=camera and camera.CFrame or CFrame.new()
+        VirtualUser:CaptureController()
+        local send=index==1 and (down and VirtualUser.Button1Down or VirtualUser.Button1Up)
+            or (down and VirtualUser.Button2Down or VirtualUser.Button2Up)
+        send(VirtualUser,pointer,frame)
+    end
+    local function viaExecutor(index,down)
+        local press,release
+        if index==1 then press,release=mouse1press,mouse1release
+        else press,release=mouse2press,mouse2release end
+        if type(press)~="function" or type(release)~="function" then return false end
+        if type(isrbxactive)=="function" and not isrbxactive() then return false end
+        if down then return press() end
+        return release()
+    end
+    local function sendInput(send,index,down,pointer)
+        local ok,result=pcall(send,index,down,pointer)
+        return ok and result~=false
+    end
+    local function startHold(index,pointer)
+        for _,send in ipairs({viaVirtualInput,viaExecutor,viaVirtualUser}) do
+            if sendInput(send,index,true,pointer) then held[index]=send; return true end
+        end
+    end
+    local function isSelected(index) return mode==index or mode==3 end
+    local function refresh()
+        local pointer=UserInputService:GetMouseLocation()
+        local blocked=not focused or overSelector or (state.mouseHoldOverGui and state.mouseHoldOverGui(pointer.X,pointer.Y))
+        for index=1,2 do
+            local send=held[index]
+            if send and (blocked or not isSelected(index)) then
+                if sendInput(send,index,false,pointer) and (focused or send~=viaExecutor) then held[index]=nil end
+            elseif not send and not blocked and isSelected(index) and not startHold(index,pointer) then
+                state.setMouseHoldMode(0)
+                notifyLucid("Mouse Hold","Mouse input is unavailable",Color3.fromRGB(235,175,70))
+                return
+            end
+        end
+        selector.Text="Mouse Hold: "..names[mode]..(mode~=0 and blocked and " • Move off UI" or "")
+    end
+    state.setMouseHoldMode=function(value)
+        mode=value
+        activeFeatures["Hold Mouse 1"]=isSelected(1)
+        activeFeatures["Hold Mouse 2"]=isSelected(2)
+        refreshFeatureStatus()
+        refresh()
+    end
+    for index,label in ipairs({"Hold Mouse 1","Hold Mouse 2"}) do
+        toggleRegistry[label]=function(on)
+            local selected=isSelected(index)
+            if on~=selected then state.setMouseHoldMode(mode+(on and index or -index)) end
+        end
+    end
+    selector.MouseEnter:Connect(function() overSelector=true; refresh() end)
+    selector.MouseLeave:Connect(function() overSelector=false; refresh() end)
+    selector.Activated:Connect(function()
+        overSelector=true
+        state.setMouseHoldMode((mode+1)%4)
+    end)
+    track(UserInputService.InputChanged:Connect(function(input)
+        if (mode~=0 or next(held)) and input.UserInputType==Enum.UserInputType.MouseMovement then refresh() end
+    end))
+    track(UserInputService.WindowFocusReleased:Connect(function()
+        focused=false
+        state.setMouseHoldMode(0)
+    end))
+    track(UserInputService.WindowFocused:Connect(function() focused=true; refresh() end))
+    addCleanup(function() state.setMouseHoldMode(0) end)
 end
 
+sectionLabel("AutoClick", nextOrder())
 local _, acFireToggle = createToggle("Enable AutoClick", nextOrder(), false, function(on)
     state.autoclickEnabled = on
 end)
@@ -14482,7 +14525,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.88 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.89 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16223,8 +16266,8 @@ task.spawn(function()
 end)
 
 -- AutoClick modes. Requested intervals below one frame remain scheduler-limited.
-local function hasInteractiveGuiAt(x,y)
-    if not state.autoclickAvoidGui then return false end
+local function hasInteractiveGuiAt(x,y,force)
+    if not force and not state.autoclickAvoidGui then return false end
     for _,container in ipairs({LocalPlayer:FindFirstChildOfClass("PlayerGui"),CoreGui}) do
         if container then
             local ok,objects=pcall(function() return container:GetGuiObjectsAtPosition(x,y) end)
@@ -16237,6 +16280,7 @@ local function hasInteractiveGuiAt(x,y)
     end
     return false
 end
+state.mouseHoldOverGui=function(x,y) return hasInteractiveGuiAt(x,y,true) end
 state.sendAutoMouseClick=function(x,y,useExecutorCursor)
     if useExecutorCursor and type(mouse1click)=="function" then
         local ok=pcall(mouse1click)
@@ -16335,7 +16379,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.88] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.89] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.88] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.89] Loaded, but this executor does not expose queue_on_teleport")
 end
