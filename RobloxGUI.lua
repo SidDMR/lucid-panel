@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.94
+--// Lucid Panel v6.0.95
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -751,7 +751,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.94",
+    Text                   = "LUCID PANEL  •  v6.0.95",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -11905,6 +11905,31 @@ do
     addCleanup(function() setChatHidden(false) end)
 end
 
+do
+    useCategory("Misc")
+    sectionLabel("Interaction",nextOrder())
+    local prompts=game:GetService("ProximityPromptService")
+    local originalEnabled
+    local function restore()
+        if originalEnabled==nil then return end
+        local enabled=originalEnabled
+        originalEnabled=nil
+        prompts.Enabled=enabled
+    end
+    createToggle("Hide Proximity Prompts",nextOrder(),false,function(hidden)
+        if not hidden then restore(); return end
+        if originalEnabled==nil then originalEnabled=prompts.Enabled end
+        prompts.Enabled=false
+    end)
+    track(prompts:GetPropertyChangedSignal("Enabled"):Connect(function()
+        if originalEnabled~=nil and prompts.Enabled then
+            originalEnabled=true
+            prompts.Enabled=false
+        end
+    end))
+    addCleanup(restore)
+end
+
 -- General dynamic backpack cleaner. Tools are discovered from the live
 -- Backpack/Character, so users never need to type internal tool names.
 do
@@ -14620,7 +14645,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.94 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.95 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15233,7 +15258,7 @@ state.initializeCommandConsole=function()
     end
     local toggleCommandAliases={
         esp="ESP All",ea="ESP All",headless="Local Headless",hl="Local Headless",noclip="Noclip",antifling="Enable Anti-Fling",airwalk="Enable Air Walk",freeze="Freeze Me",
-        jumping="Enable Jumping",doublejump="Double Jump",infjump="Enable Inf. Jump",shiftlock="Enable Shift Lock Option",clicktp="Left Alt + Click TP",
+        hideprompts="Hide Proximity Prompts",jumping="Enable Jumping",doublejump="Double Jump",infjump="Enable Inf. Jump",shiftlock="Enable Shift Lock Option",clicktp="Left Alt + Click TP",
         holdmouse1="Hold Mouse 1",holdmouse2="Hold Mouse 2",autoclick="Enable AutoClick",batmacro="Bat Click + Re-equip",partycomfort="Remove Party Mode Effects",cleanlighting="Clean Lighting (Always)",spawnpoint="Return Where I Died",respawnondeath="Return Where I Died",rod="Return Where I Died",recovery="Character Recovery Loop",
         camerashake="Remove Camera Shake",unlockmouse="Unlock Mouse",photomode="Photo Mode — Clean Freecam",
         isolate="Photo Isolation — Hide Other Players",hideplayers="Hide Named Players",
@@ -16474,7 +16499,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.94] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.95] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.94] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.95] Loaded, but this executor does not expose queue_on_teleport")
 end
