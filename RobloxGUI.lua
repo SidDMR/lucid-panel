@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.91
+--// Lucid Panel v6.0.92
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -742,7 +742,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.91",
+    Text                   = "LUCID PANEL  •  v6.0.92",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -10706,7 +10706,16 @@ state.initializeEmoteStudio=function(api)
     state.initializeEmoteCollections()
     do
         local list
+        local pendingDelete
+        local deleteColor=Color3.fromRGB(145,65,79)
+        local confirmColor=Color3.fromRGB(218,49,71)
+        local function clearDeleteConfirmation()
+            if pendingDelete and pendingDelete.button.Parent then pendingDelete.button.BackgroundColor3=deleteColor end
+            pendingDelete=nil
+        end
+        track(state.emoteModuleTabs.presets:GetPropertyChangedSignal("Visible"):Connect(clearDeleteConfirmation))
         local toggle=smallButton(currentSection,"v  Movement State Presets",function(button)
+            clearDeleteConfirmation()
             list.Visible=not list.Visible
             button.Text=(list.Visible and "v  " or ">  ").."Movement State Presets"
         end,Color3.fromRGB(54,46,76))
@@ -10716,6 +10725,7 @@ state.initializeEmoteStudio=function(api)
             BackgroundTransparency=1,LayoutOrder=nextOrder(),Parent=currentSection})
         create("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4),Parent=list})
         refreshStatePresets=function()
+            clearDeleteConfirmation()
             for _,child in ipairs(list:GetChildren()) do
                 if child:IsA("GuiObject") then child:Destroy() end
             end
@@ -10736,21 +10746,42 @@ state.initializeEmoteStudio=function(api)
             end
             for index,name in ipairs(names) do
                 local row=create("Frame",{Size=UDim2.new(1,0,0,28),BackgroundTransparency=1,LayoutOrder=index,Parent=list})
-                local label=create("TextLabel",{Size=UDim2.new(1,-62,0,26),BackgroundColor3=Color3.fromRGB(44,39,60),
+                local label=create("TextLabel",{Size=UDim2.new(1,-92,0,26),BackgroundColor3=Color3.fromRGB(44,39,60),
                     BorderSizePixel=0,Text=name,TextColor3=Color3.fromRGB(235,230,245),TextSize=10,Font=Enum.Font.Gotham,
                     TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
                 create("UICorner",{CornerRadius=UDim.new(0,5),Parent=label})
                 create("UIPadding",{PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,6),Parent=label})
-                local apply=create("TextButton",{Size=UDim2.fromOffset(56,26),Position=UDim2.new(1,-56,0,0),
+                local apply=create("TextButton",{Size=UDim2.fromOffset(56,26),Position=UDim2.new(1,-86,0,0),
                     BackgroundColor3=Color3.fromRGB(48,105,62),BorderSizePixel=0,Text="Apply",
                     TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=row})
                 create("UICorner",{CornerRadius=UDim.new(0,5),Parent=apply})
                 apply.Activated:Connect(function()
+                    clearDeleteConfirmation()
                     local preset=state.emoteStatePresets[name]
                     if not preset then return end
                     loadStateValues(preset)
                     setPresetAnimationsEnabled(true,true)
                     notifyLucid(name,"State preset selected",Color3.fromRGB(75,210,120))
+                end)
+                local remove=create("TextButton",{Size=UDim2.fromOffset(26,26),Position=UDim2.new(1,-26,0,0),
+                    BackgroundColor3=deleteColor,BorderSizePixel=0,Text="X",TextColor3=Color3.new(1,1,1),
+                    TextSize=10,Font=Enum.Font.GothamBold,Parent=row})
+                create("UICorner",{CornerRadius=UDim.new(0,5),Parent=remove})
+                remove.Activated:Connect(function()
+                    local preset=state.emoteStatePresets[name]
+                    if not preset then return end
+                    if pendingDelete and pendingDelete.button==remove and pendingDelete.preset==preset then
+                        state.emoteStatePresets[name]=nil
+                        local saved=saveGlobalEmoteFavorites()
+                        refreshStatePresets()
+                        notifyLucid("State preset deleted",saved and name or (name.." • session only"),Color3.fromRGB(230,105,120))
+                        return
+                    end
+                    clearDeleteConfirmation()
+                    local confirmation={button=remove,preset=preset}
+                    pendingDelete=confirmation
+                    remove.BackgroundColor3=confirmColor
+                    task.delay(8,function() if pendingDelete==confirmation then clearDeleteConfirmation() end end)
                 end)
             end
         end
@@ -14566,7 +14597,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.91 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.92 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16420,7 +16451,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.91] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.92] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.91] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.92] Loaded, but this executor does not expose queue_on_teleport")
 end
