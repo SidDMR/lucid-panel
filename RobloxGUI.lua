@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.70
+--// Lucid Panel v6.0.72
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -741,7 +741,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.70",
+    Text                   = "LUCID PANEL  •  v6.0.72",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -8764,7 +8764,6 @@ state.refreshAssetEmoteFavoriteViews=function(key)
             else
                 star.Text=isFavorite and "★" or "☆"
                 star.TextColor3=isFavorite and Color3.fromRGB(255,215,55) or Color3.fromRGB(155,145,175)
-                if view.refreshName then view.refreshName() end
             end
         end
     end
@@ -8902,7 +8901,7 @@ local function createEmoteResult(id,name,parent,isEquipped)
     local favoriteKey=emoteFavoriteKey(id)
     local unavailable=state.unavailableEmoteIds[key]==true
     local function displayName()
-        local prefix=isEquipped and not state.emoteFavorites[favoriteKey] and "E  " or ""
+        local prefix=isEquipped and "E | " or ""
         return prefix..(unavailable and ("Unavailable — "..name) or (state.emoteAliases[key] or name))
     end
     local button=create("TextButton",{Size=UDim2.new(1,-94,0,28),BackgroundColor3=Color3.fromRGB(45,40,62),
@@ -8921,8 +8920,7 @@ local function createEmoteResult(id,name,parent,isEquipped)
         TextColor3=state.emoteFavorites[favoriteKey] and Color3.fromRGB(255,215,55) or Color3.fromRGB(155,145,175),
         TextSize=17,Font=Enum.Font.GothamBold,Parent=row})
     create("UICorner",{CornerRadius=UDim.new(0,5),Parent=star})
-    state.emoteFavoriteResultViews[star]={id=favoriteKey,isFavorites=emoteView=="favorites" and row.Parent==emoteResults,
-        refreshName=isEquipped and function() button.Text=displayName() end or nil}
+    state.emoteFavoriteResultViews[star]={id=favoriteKey,isFavorites=emoteView=="favorites" and row.Parent==emoteResults}
     star.Destroying:Connect(function() state.emoteFavoriteResultViews[star]=nil end)
     local context=create("TextButton",{Size=UDim2.new(0,26,0,28),Position=UDim2.new(1,-60,0,0),
         BackgroundColor3=Color3.fromRGB(40,36,52),BorderSizePixel=0,Text="...",
@@ -9298,6 +9296,132 @@ state.initializePlayerEmoteBrowser=function()
     end
     local librarySummary
     local requestGeneration=0
+    local pageLimit=20
+    local inventoryConsent
+    local inventoryPromptPending=false
+    local inventoryConsentConnection
+
+    local function fetchInventoryPage(url)
+        local body,httpStatus
+        if type(request)=="function" then
+            local ok,response=pcall(request,{Url=url,Method="GET",Headers={Accept="application/json"}})
+            if ok and type(response)=="table" then
+                body=response.Body
+                httpStatus=tonumber(response.StatusCode)
+            end
+        end
+        if not body and not httpStatus then
+            local ok,response=pcall(function() return game:HttpGet(url,true) end)
+            if ok then body=response
+            else httpStatus=tonumber(tostring(response):match("HTTP%s+(%d%d%d)")) end
+        end
+        if httpStatus==401 or httpStatus==403 then return nil,"inventory access restricted" end
+        if httpStatus==429 then return nil,"inventory rate limited; try again shortly" end
+        if type(body)=="string" then
+            local ok,data=pcall(function() return HttpService:JSONDecode(body) end)
+            if ok and type(data)=="table" then
+                if type(data.data)=="table" then return data end
+                local err=type(data.errors)=="table" and data.errors[1]
+                if type(err)=="table" and tonumber(err.code)==3 then return nil,"inventory access restricted" end
+            end
+        end
+        return nil,"inventory unavailable"
+    end
+
+    local function inventoryItem(entry)
+        if type(entry)~="table" then return end
+        local asset=type(entry.asset)=="table" and entry.asset or {}
+        return entry.assetId or entry.AssetId or asset.id or asset.assetId,
+            entry.name or entry.assetName or entry.Name or asset.name
+    end
+
+    local function loadPublicInventory(userId,addItem,isCurrent)
+        local base="https://inventory.roblox.com/v2/users/"..userId.."/inventory"
+        local endpoint=base.."?assetTypes=EmoteAnimation&limit=100&sortOrder=Asc"
+        local cursor
+        local seenCursors={}
+        local count=0
+        for page=1,pageLimit do
+            local url=cursor and (endpoint.."&cursor="..HttpService:UrlEncode(cursor)) or endpoint
+            local data,problem=fetchInventoryPage(url)
+            if not isCurrent() then return count,"cancelled" end
+            if page==1 and problem=="inventory unavailable" then
+                endpoint=base.."/61?limit=100&sortOrder=Asc"
+                data,problem=fetchInventoryPage(endpoint)
+                if not isCurrent() then return count,"cancelled" end
+            end
+            if not data then
+                return count,(count>0 and "partial inventory; " or "")..problem
+            end
+            for _,entry in ipairs(data.data) do
+                local id,name=inventoryItem(entry)
+                if addItem(id,name,false) then count+=1 end
+            end
+            cursor=data.nextPageCursor
+            if type(cursor)~="string" or cursor=="" then return count end
+            if seenCursors[cursor] then break end
+            seenCursors[cursor]=true
+        end
+        return count,"partial inventory; paging limit reached"
+    end
+
+    local function loadOwnInventory(addItem,isCurrent)
+        if not inventoryConsent then
+            status.Text="Allow inventory access in the Roblox prompt to load your owned emotes."
+            if not inventoryPromptPending then
+                inventoryConsent=nil
+                inventoryPromptPending=true
+                local ok=pcall(function()
+                    if not inventoryConsentConnection then
+                        inventoryConsentConnection=track(AvatarEditorService.PromptAllowInventoryReadAccessCompleted:Connect(function(result)
+                            inventoryConsent=result==Enum.AvatarPromptResult.Success
+                            inventoryPromptPending=false
+                        end))
+                    end
+                    AvatarEditorService:PromptAllowInventoryReadAccess()
+                end)
+                if not ok then
+                    inventoryPromptPending=false
+                    return "inventory permission prompt unavailable"
+                end
+            end
+            local deadline=os.clock()+30
+            while inventoryPromptPending and isCurrent() and os.clock()<deadline do task.wait(0.1) end
+            if not isCurrent() then return "cancelled" end
+            if not inventoryConsent then
+                return inventoryPromptPending and "inventory permission pending" or "inventory permission declined"
+            end
+        end
+        local ok,problem=pcall(function()
+            local pages=AvatarEditorService:GetInventoryAsync({Enum.AvatarAssetType.EmoteAnimation})
+            for page=1,pageLimit do
+                if not isCurrent() then return "cancelled" end
+                for _,entry in ipairs(pages:GetCurrentPage()) do
+                    local id,name=inventoryItem(entry)
+                    addItem(id,name,false)
+                end
+                if pages.IsFinished then return nil end
+                if page==pageLimit then break end
+                pages:AdvanceToNextPageAsync()
+            end
+            return "partial inventory; paging limit reached"
+        end)
+        if not ok then return "Roblox inventory request failed" end
+        return problem
+    end
+
+    local function addAvatarEmotes(description,addItem)
+        local equippedNames={}
+        for _,entry in ipairs(description:GetEquippedEmotes()) do
+            local name=tostring(entry.Name or ""):match("^%s*(.-)%s*$")
+            if name~="" then equippedNames[name:lower()]=true end
+            addItem(entry.Id or entry.AssetId,name,true)
+        end
+        for name,ids in pairs(description:GetEmotes()) do
+            local key=tostring(name):match("^%s*(.-)%s*$"):lower()
+            for _,id in ipairs(ids) do addItem(id,name,equippedNames[key]==true) end
+        end
+    end
     local function renderPlayerEmotes()
         emoteRequestGeneration+=1
         emoteLoading=false; emoteSearchButton.Text="Search"
@@ -9319,6 +9443,7 @@ state.initializePlayerEmoteBrowser=function()
         local generation=requestGeneration
         state.playerEmoteBrowserResults=nil
         librarySummary=nil
+        filterBox.Text=""
         if openLibrary then
             local meta=categoryMeta.Emotes
             local scroll=content
@@ -9333,7 +9458,6 @@ state.initializePlayerEmoteBrowser=function()
                 if state.refreshLucidDock then state.refreshLucidDock() end
             end
             state.emoteModuleTabs.set("Player")
-            filterBox.Text=""
             task.defer(function()
                 if not libraryHeading.Parent or not scroll.Parent or state.emoteModuleTabs.active~="Player" then return end
                 local offset=libraryHeading.AbsolutePosition.Y-scroll.AbsolutePosition.Y+scroll.CanvasPosition.Y-6
@@ -9349,56 +9473,45 @@ state.initializePlayerEmoteBrowser=function()
         task.spawn(function()
             local results={}
             local byId={}
-            local equippedNames={}
+            local function isCurrent()
+                return generation==requestGeneration and status.Parent~=nil
+            end
+            local function addItem(id,name,equipped)
+                if id==nil then return false end
+                local key=emoteFavoriteKey(id)
+                if not key:match("^[1-9]%d*$") then return false end
+                local label=type(name)=="string" and name~="" and name or nil
+                local existing=byId[key]
+                if existing then
+                    if equipped then existing.equipped=true end
+                    if label and existing.name=="Emote "..key then existing.name=label end
+                else
+                    local item={id=key,name=label or ("Emote "..key),equipped=equipped}
+                    byId[key]=item; table.insert(results,item)
+                end
+                return true
+            end
             local descriptionOk,description=pcall(function()
                 return Players:GetHumanoidDescriptionFromUserIdAsync(player.UserId)
             end)
+            if not isCurrent() then return end
             if descriptionOk and description then
-                pcall(function()
-                    for _,entry in ipairs(description:GetEquippedEmotes()) do equippedNames[tostring(entry.Name):lower()]=true end
-                    for emoteName,ids in pairs(description:GetEmotes()) do
-                        for _,id in ipairs(ids) do
-                            local key=tostring(id)
-                            if not byId[key] then
-                                local item={id=id,name=tostring(emoteName),equipped=equippedNames[tostring(emoteName):lower()]==true}
-                                byId[key]=item; table.insert(results,item)
-                            end
-                        end
-                    end
-                end)
+                pcall(addAvatarEmotes,description,addItem)
             end
-            local inventoryOpen=true
-            local cursor=nil
-            local pages=0
-            repeat
-                pages=pages+1
-                local url="https://inventory.roblox.com/v2/users/"..player.UserId.."/inventory/61?limit=100&sortOrder=Asc"
-                if cursor then url=url.."&cursor="..HttpService:UrlEncode(cursor) end
-                local ok,body=pcall(function() return game:HttpGet(url,true) end)
-                if generation~=requestGeneration or not status.Parent then return end
-                if not ok or type(body)~="string" or body:sub(1,1)~="{" then inventoryOpen=false; break end
-                local decodedOk,decoded=pcall(function() return HttpService:JSONDecode(body) end)
-                if not decodedOk or type(decoded)~="table" or type(decoded.data)~="table" then inventoryOpen=false; break end
-                for _,entry in ipairs(decoded.data) do
-                    local id=entry.assetId or entry.AssetId or (type(entry.asset)=="table" and (entry.asset.id or entry.asset.assetId))
-                    if id and not byId[tostring(id)] then
-                        local item={id=id,name=tostring(entry.name or entry.Name or (type(entry.asset)=="table" and entry.asset.name) or ("Emote "..id)),equipped=false}
-                        byId[tostring(id)]=item; table.insert(results,item)
-                    end
-                end
-                cursor=decoded.nextPageCursor
-            until not cursor or cursor=="" or pages>=20
-            table.sort(results,function(a,b)
-                if a.equipped~=b.equipped then return a.equipped end
-                return a.name:lower()<b.name:lower()
-            end)
+            if not isCurrent() then return end
+            local count,problem=loadPublicInventory(player.UserId,addItem,isCurrent)
+            if not isCurrent() then return end
+            if player==LocalPlayer and (count==0 or problem) then
+                problem=loadOwnInventory(addItem,isCurrent)
+            end
+            if not isCurrent() then return end
             state.playerEmoteBrowserResults=results
             local equippedCount=0
             for _,item in ipairs(results) do if item.equipped then equippedCount=equippedCount+1 end end
             local ownedCount=#results-equippedCount
             loadButton.Text="Load"
             librarySummary=string.format("%s — %d equipped, %d unequipped%s",player.Name,equippedCount,ownedCount,
-                inventoryOpen and "" or " | inventory private/unavailable")
+                problem and (" | "..problem) or "")
             status.Text=librarySummary
             if state.emoteModuleTabs.active=="Player" then renderPlayerEmotes() end
         end)
@@ -13816,7 +13929,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.70 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.72 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -14405,6 +14518,20 @@ state.initializeCommandConsole=function()
         CanvasSize=UDim2.new(),ZIndex=181,Parent=browser})
     create("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4),Parent=commandList})
     local function normalize(value) return tostring(value or ""):lower():gsub("%b()",""):gsub("[^%w]","") end
+    local function resolveOpenTarget(argument)
+        local raw=argument:lower():match("^%s*(.-)%s*$")
+        local tab=raw:match("^(.-)%.exe$")
+        local name=(tab or raw):gsub("%s+"," ")
+        local group
+        for candidate in pairs(state.mainNavigation.groups) do
+            if candidate:lower()==name then group=candidate; break end
+        end
+        if group and not tab then return group end
+        for candidate,meta in pairs(categoryMeta) do
+            if candidate:lower()==name then return candidate,meta end
+        end
+        return group
+    end
     local toggleCommandAliases={
         esp="ESP All",ea="ESP All",headless="Local Headless",hl="Local Headless",noclip="Noclip",antifling="Enable Anti-Fling",airwalk="Enable Air Walk",freeze="Freeze Me",
         infjump="Enable Inf. Jump",shiftlock="Enable Shift Lock Option",clicktp="Left Alt + Click TP",
@@ -14515,7 +14642,7 @@ state.initializeCommandConsole=function()
             {command="!lgdir <direction>",description="Set Go To/Loop Go To direction, including headsit and snowboard"},
             {command="!loopgoto <player>",description="Continuously follow a player"},
             {command="!migraine",description="Apply Migraine Comfort lighting"},
-            {command="!open <section>",description="Open Home, Player, World, Tools or Settings"},
+            {command="!open <section>",description="Open a navigation group or tab. In chat, use open emotes.exe"},
             {command="!panel",description="Show or hide the main Lucid panel"},
             {command="!return",description="Return to the previous teleport position"},
             {command="!restore",description="Recover the local character and restore its camera"},
@@ -14822,9 +14949,28 @@ state.initializeCommandConsole=function()
             else finish(false,"Dex++ unload unavailable") end
             return
         elseif command=="open" then
-            local target=rest:sub(1,1):upper()..rest:sub(2):lower()
-            if state.mainNavigation.groups[target] then mainFrame.Visible=true; state.mainNavigation.select(target); finish(true,"Opened "..target)
-            else finish(false,"Use: !open home/player/world/tools/settings") end
+            local target,meta=resolveOpenTarget(rest)
+            if not target then finish(false,"Unknown tab. Try open emotes.exe or !open tools"); return end
+            if meta and meta.body.Parent==meta.dock:FindFirstChildWhichIsA("ScrollingFrame") then
+                meta.revealDock()
+            else
+                mainFrame.Visible=true
+                if minimized then
+                    minimized=false; content.Visible=true; mainResizeHandle.Visible=true
+                    mainFrame.Size=mainExpandedSize; minimizeBtn.Text="-"
+                end
+                searchBox.Text=""
+                state.mainNavigation.select(meta and state.mainNavigation.categoryGroup[target] or target)
+                if meta then
+                    meta.setOpen(true)
+                    task.defer(function()
+                        if not meta.header.Parent or not meta.wrapper.Visible then return end
+                        local y=meta.header.AbsolutePosition.Y-content.AbsolutePosition.Y+content.CanvasPosition.Y
+                        content.CanvasPosition=Vector2.new(0,math.max(0,y))
+                    end)
+                end
+            end
+            finish(true,"Opened "..target)
             return
         elseif command=="panel" then mainFrame.Visible=not mainFrame.Visible; finish(true,"Panel "..(mainFrame.Visible and "shown" or "hidden")); return
         elseif command=="goto" or command=="gto" then
@@ -15000,9 +15146,15 @@ state.initializeCommandConsole=function()
     for command in pairs(shortCommandAliases) do chatAliases[command]=true end
     for _,command in ipairs({"gwp","dwp","lwp","swp"}) do chatAliases[command]=true end
     local function isRecognizedChatCommand(text)
-        local first=tostring(text or ""):match("^%s*!?(%S+)")
+        local raw=tostring(text or ""):match("^%s*(.-)%s*$")
+        local prefix,first,rest=raw:match("^(!?)(%S+)%s*(.-)$")
         local token=normalize(first)
         if token=="" then return false end
+        if (shortCommandAliases[token] or token)=="open" and prefix~="!" then
+            local verb=first:lower()
+            return (verb=="open" or verb=="op") and rest:lower():match("%.exe$")~=nil
+                and resolveOpenTarget(rest)~=nil
+        end
         if chatAliases[token] then return true end
         for _,entry in ipairs(buildCommandCatalog()) do
             if normalize(entry.command:match("^!?([^%s<]+)"))==token then return true end
@@ -15572,7 +15724,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.70] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.72] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.70] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.72] Loaded, but this executor does not expose queue_on_teleport")
 end
