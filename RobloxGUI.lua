@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.97
+--// Lucid Panel v6.0.98
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -751,7 +751,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.97",
+    Text                   = "LUCID PANEL  •  v6.0.98",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -1599,6 +1599,40 @@ local function styledBox(parent, props)
     local inputStroke=create("UIStroke", { Color=Color3.fromRGB(52,52,60),Transparency=0.25,Thickness=1,Parent=box })
     inputStroke:SetAttribute("LucidInputStroke",true)
     return box
+end
+
+state.addRenameButton=function(row,label,name,rightOffset,rename)
+    local pencil=create("TextButton",{Size=UDim2.fromOffset(26,26),Position=UDim2.new(1,-rightOffset,0,0),
+        BackgroundColor3=Color3.fromRGB(64,53,89),BorderSizePixel=0,Text="✎",TextSize=14,
+        TextColor3=Color3.fromRGB(240,233,250),Font=Enum.Font.Gotham,Parent=row})
+    create("UICorner",{CornerRadius=UDim.new(0,5),Parent=pencil})
+    local editor
+    local function closeEditor()
+        local box=editor
+        editor=nil
+        if box then box:Destroy() end
+        if label.Parent then label.Visible=true end
+        if pencil.Parent then pencil.Text="✎" end
+    end
+    local function submit()
+        if not editor then return end
+        local newName=editor.Text:match("^%s*(.-)%s*$")
+        if newName==name then closeEditor(); return end
+        if newName=="" or newName:find("%c") then
+            notifyLucid("Rename","Enter a valid name",Color3.fromRGB(235,175,70)); return
+        end
+        local ok,message=rename(newName)
+        if ok then closeEditor() end
+        if message then notifyLucid("Rename",message,ok and Color3.fromRGB(75,210,120) or Color3.fromRGB(235,175,70)) end
+    end
+    pencil.Activated:Connect(function()
+        if editor then submit(); return end
+        editor=styledBox(row,{Size=label.Size,Position=label.Position,Text=name,ClearTextOnFocus=false})
+        label.Visible=false; pencil.Text="✓"
+        editor.FocusLost:Connect(function(enterPressed) if enterPressed then submit() end end)
+        editor.InputBegan:Connect(function(input) if input.KeyCode==Enum.KeyCode.Escape then closeEditor() end end)
+        editor:CaptureFocus()
+    end)
 end
 
 local layoutOrder = 0
@@ -7592,6 +7626,17 @@ local waypointSortMode="Alphabetical"
 local lastSelectedWaypoint=nil
 local pendingOverwrite=nil
 local refreshWaypointDropdown = function() end
+local function renameWaypoint(name,newName)
+    local point=name and waypoints[name]
+    if not point or newName=="" then return false,"Select a waypoint and enter a new name" end
+    if newName~=name and waypoints[newName] then return false,"Name already exists" end
+    waypoints[name]=nil; waypoints[newName]=point
+    if lastSelectedWaypoint==name then lastSelectedWaypoint=newName end
+    if waypointBox.Text==name then waypointBox.Text=newName end
+    if pendingOverwrite==name then pendingOverwrite=nil end
+    refreshWaypointDropdown()
+    return true,"Renamed to "..newName
+end
 local function sortWaypointNames(names)
     local sortRoot=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     table.sort(names,function(a,b)
@@ -7673,10 +7718,11 @@ refreshWaypointDropdown=function()
             BackgroundTransparency=1,LayoutOrder=index,Parent=waypointDropdown})
         local rootNow=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
         local distance=rootNow and math.floor((rootNow.Position-waypoints[name].Position).Magnitude) or 0
-        local go=create("TextButton", { Size=UDim2.new(1,-34,0,26), BackgroundColor3=Color3.fromRGB(44,39,60),
+        local go=create("TextButton", { Size=UDim2.new(1,-64,0,26), BackgroundColor3=Color3.fromRGB(44,39,60),
             BorderSizePixel=0, Text=name.."  ("..distance.." studs)", TextColor3=Color3.fromRGB(225,220,235),
-            TextSize=11, Font=Enum.Font.Gotham, Parent=entry })
+            TextSize=11, Font=Enum.Font.Gotham, TextTruncate=Enum.TextTruncate.AtEnd, Parent=entry })
         create("UICorner", { CornerRadius=UDim.new(0,5), Parent=go })
+        state.addRenameButton(entry,go,name,58,function(newName) return renameWaypoint(name,newName) end)
         local remove=create("TextButton",{Size=UDim2.new(0,28,0,26),Position=UDim2.new(1,-28,0,0),
             BackgroundColor3=Color3.fromRGB(85,45,55),BorderSizePixel=0,Text="X",TextColor3=Color3.fromRGB(255,225,230),
             TextSize=11,Font=Enum.Font.GothamBold,Parent=entry})
@@ -7704,12 +7750,8 @@ actionButton("Sort Waypoints: Alphabetical",function(button)
 end)
 actionButton("Rename Last Selected",function(button)
     local newName=waypointBox.Text:match("^%s*(.-)%s*$")
-    if lastSelectedWaypoint and waypoints[lastSelectedWaypoint] and newName~="" then
-        if newName~=lastSelectedWaypoint and waypoints[newName] then button.Text="Name already exists"; return end
-        waypoints[newName]=waypoints[lastSelectedWaypoint]
-        if newName~=lastSelectedWaypoint then waypoints[lastSelectedWaypoint]=nil end
-        lastSelectedWaypoint=newName; refreshWaypointDropdown(); button.Text="Renamed to "..newName
-    else button.Text="Select a quick waypoint first" end
+    local _,message=renameWaypoint(lastSelectedWaypoint,newName)
+    button.Text=message
 end)
 createToggle("Show Waypoint Markers",nextOrder(),false,function(on)
     waypointMarkersEnabled=on; refreshWaypointDropdown()
@@ -7800,11 +7842,13 @@ do
         for index,name in ipairs(names) do
             if not name:lower():find(query,1,true) then continue end
             shown+=1
-            local button=create("TextButton",{Size=UDim2.new(1,-5,0,26),
+            local row=create("Frame",{Size=UDim2.new(1,-5,0,26),BackgroundTransparency=1,LayoutOrder=index,Parent=list})
+            local button=create("TextButton",{Size=UDim2.new(1,-30,0,26),
                 BackgroundColor3=Color3.fromRGB(44,39,60),BorderSizePixel=0,
                 Text=name,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=Color3.fromRGB(225,220,235),
-                TextSize=11,Font=Enum.Font.Gotham,LayoutOrder=index,Parent=list})
+                TextSize=11,Font=Enum.Font.Gotham,Parent=row})
             create("UICorner",{CornerRadius=UDim.new(0,5),Parent=button})
+            state.addRenameButton(row,button,name,26,function(newName) return renameWaypoint(name,newName) end)
             button.Activated:Connect(function()
                 local ok,message=state.waypointApi.go(name)
                 if not ok then notifyLucid("Waypoint Teleport",message,Color3.fromRGB(230,90,105)) end
@@ -10822,11 +10866,20 @@ state.initializeEmoteStudio=function(api)
             end
             for index,name in ipairs(names) do
                 local row=create("Frame",{Size=UDim2.new(1,0,0,28),BackgroundTransparency=1,LayoutOrder=index,Parent=list})
-                local label=create("TextLabel",{Size=UDim2.new(1,-92,0,26),BackgroundColor3=Color3.fromRGB(44,39,60),
+                local label=create("TextLabel",{Size=UDim2.new(1,-122,0,26),BackgroundColor3=Color3.fromRGB(44,39,60),
                     BorderSizePixel=0,Text=name,TextColor3=Color3.fromRGB(235,230,245),TextSize=10,Font=Enum.Font.Gotham,
                     TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
                 create("UICorner",{CornerRadius=UDim.new(0,5),Parent=label})
                 create("UIPadding",{PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,6),Parent=label})
+                state.addRenameButton(row,label,name,116,function(newName)
+                    if state.emoteStatePresets[newName] then return false,"Name already exists" end
+                    local preset=state.emoteStatePresets[name]
+                    if not preset then return false,"Preset is unavailable" end
+                    state.emoteStatePresets[name]=nil; state.emoteStatePresets[newName]=preset
+                    local saved=saveGlobalEmoteFavorites()
+                    refreshStatePresets()
+                    return true,"Renamed to "..newName..(saved and "" or " • session only")
+                end)
                 local apply=create("TextButton",{Size=UDim2.fromOffset(56,26),Position=UDim2.new(1,-86,0,0),
                     BackgroundColor3=Color3.fromRGB(48,105,62),BorderSizePixel=0,Text="Apply",
                     TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamSemibold,Parent=row})
@@ -11286,6 +11339,7 @@ local profileList=create("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.Aut
 create("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4),Parent=profileList})
 local loadNamedProfile
 local requestProfileDeletion
+local renameProfile
 local profileDeleteColor=Color3.fromRGB(157,75,86)
 local function refreshProfileList()
     for _,child in ipairs(profileList:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
@@ -11309,10 +11363,11 @@ local function refreshProfileList()
         for index,name in ipairs(names) do
             local row=create("Frame",{Size=UDim2.new(1,0,0,26),BackgroundTransparency=1,
                 LayoutOrder=index,Parent=profileList})
-            local entry=create("TextButton",{Size=UDim2.new(1,-32,1,0),BackgroundColor3=Color3.fromRGB(44,39,60),
+            local entry=create("TextButton",{Size=UDim2.new(1,-64,1,0),BackgroundColor3=Color3.fromRGB(44,39,60),
                 BorderSizePixel=0,Text=name,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=Color3.fromRGB(225,220,235),
                 TextSize=11,Font=Enum.Font.Gotham,Parent=row})
             create("UICorner",{CornerRadius=UDim.new(0,5),Parent=entry})
+            state.addRenameButton(row,entry,name,58,function(newName) return renameProfile(name,newName) end)
             entry.MouseButton1Click:Connect(function()
                 profileNameBox.Text=name; profileListOpen=false; profileList.Visible=false
                 profileListButton.Text=">  Saved Profiles: "..name
@@ -11673,6 +11728,56 @@ local function refreshAutoProfileStatus()
     local data=readAutoProfiles()
     local assigned=data.byPlace[tostring(game.PlaceId)]
     autoProfileStatus.Text="Auto profile: "..tostring(assigned or data.fallback or "none")..(assigned and " (this game)" or (data.fallback and " (fallback)" or ""))
+end
+renameProfile=function(name,newName)
+    if newName:find("[^%w_ %-]") or newName:lower():match("_backup$") then
+        return false,"Use letters, numbers, spaces, hyphens or underscores. The _backup ending is reserved."
+    end
+    if name:lower()==newName:lower() then return false,"Choose a name that differs by more than capitalization" end
+    if not (isfile and readfile and writefile and delfile) then return false,"Profile file APIs are unavailable" end
+    local oldPath=getProfilePath(name)
+    local newPath=getProfilePath(newName)
+    local oldBackup=oldPath:gsub("%.json$","_backup.json")
+    local newBackup=newPath:gsub("%.json$","_backup.json")
+    if isfile(newPath) or isfile(newBackup) then return false,"Name already exists" end
+    local created={}
+    local function copyFile(source,destination)
+        local contents=readfile(source)
+        table.insert(created,destination)
+        writefile(destination,contents)
+        assert(readfile(destination)==contents)
+    end
+    local function discardCopies()
+        for _,path in ipairs(created) do pcall(delfile,path) end
+    end
+    local copied=pcall(function()
+        copyFile(oldPath,newPath)
+        if isfile(oldBackup) then copyFile(oldBackup,newBackup) end
+    end)
+    if not copied then discardCopies(); return false,"Could not copy the saved profile" end
+    local previous=readAutoProfiles()
+    local updated=table.clone(previous)
+    updated.byPlace=table.clone(previous.byPlace)
+    local changed=false
+    for place,assigned in pairs(updated.byPlace) do
+        if assigned==name then updated.byPlace[place]=newName; changed=true end
+    end
+    if updated.fallback==name then updated.fallback=newName; changed=true end
+    if changed and not writeAutoProfiles(updated) then
+        discardCopies()
+        return false,"Could not update the auto-load assignments"
+    end
+    pcall(delfile,oldPath)
+    if isfile(oldPath) then
+        if not changed or writeAutoProfiles(previous) then discardCopies() end
+        return false,"Could not remove the original profile file"
+    end
+    if isfile(oldBackup) then pcall(delfile,oldBackup) end
+    if activeProfileName==name then activeProfileName=newName end
+    if profileNameBox.Text==name then profileNameBox.Text=newName end
+    refreshAutoProfileStatus()
+    refreshProfileList()
+    return true,"Renamed to "..newName
 end
 actionButton("Auto-load Selected Profile for This Game",function(button)
     local _,selected=getProfilePath()
@@ -14699,7 +14804,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.97 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.98 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16553,7 +16658,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.97] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.98] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.97] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.98] Loaded, but this executor does not expose queue_on_teleport")
 end
