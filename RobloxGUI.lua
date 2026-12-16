@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.95
+--// Lucid Panel v6.0.96
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -751,7 +751,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.95",
+    Text                   = "LUCID PANEL  •  v6.0.96",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -8735,15 +8735,36 @@ local emotePages=nil
 local emoteQuery=""
 local emoteLoading=false
 local emoteRequestGeneration=0
+state.recoverLocomotionAfterEmote=function(character)
+    task.delay(0.25,function()
+        if not screenGui.Parent or character~=LocalPlayer.Character or emoteTrack or emoteSyncActive
+            or state.emotePlayRequest or state.customPlaybackDirection then return end
+        local humanoid=character:FindFirstChildOfClass("Humanoid")
+        local animator=humanoid and humanoid:FindFirstChildOfClass("Animator")
+        local animate=character:FindFirstChild("Animate")
+        if not animator or humanoid.Health<=0 or not animate or not animate:IsA("LocalScript") or not animate.Enabled then return end
+        for _,track in ipairs(animator:GetPlayingAnimationTracks()) do
+            if track.IsPlaying and track.WeightTarget>0.01 then return end
+        end
+        -- Animate can retain a stopped native emote as its current track.
+        animate.Enabled=false
+        animate.Enabled=true
+    end)
+end
 stopEmote=function()
+    local character=LocalPlayer.Character
+    local stoppedTrack,stoppedAnimation=emoteTrack,emoteAnimation
+    local hadPlayback=stoppedTrack or state.customPlaybackDirection
+    state.emotePlayRequest=nil
+    emoteTrack=nil; emoteAnimation=nil; currentEmoteName=nil
     emoteSyncActive=false; emoteSyncPlayer=nil; emoteSyncAnimationId=nil; emoteSyncElapsed=0
     state.customPlaybackDirection=nil
     state.normalEmoteDirection=nil
     if state.customKeyframeApi then state.customKeyframeApi.stop() end
     if state.customPlaybackApi and state.customPlaybackApi.onStopped then state.customPlaybackApi.onStopped() end
-    if emoteTrack then pcall(function() emoteTrack:Stop(0.15) end) end
-    if emoteAnimation then emoteAnimation:Destroy() end
-    emoteTrack=nil; emoteAnimation=nil; currentEmoteName=nil
+    if stoppedTrack then pcall(function() stoppedTrack:Stop(0.15) end) end
+    if stoppedAnimation then task.delay(0.2,function() stoppedAnimation:Destroy() end) end
+    if hadPlayback and character then state.recoverLocomotionAfterEmote(character) end
     state.emotePlaybackPaused=false
     emoteResumeBusy=false
     emoteStatus.Text="Emote stopped"
@@ -8774,6 +8795,8 @@ local function playEmote(assetId,name,direction)
         state.setEmotePlaybackSpeed(savedSpeed)
     end
     local emoteKey="Lucid_"..tostring(assetId)
+    local request={}
+    state.emotePlayRequest=request
     local track=nil
     local tracksBefore={}
     for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do tracksBefore[playing]=true end
@@ -8782,11 +8805,14 @@ local function playEmote(assetId,name,direction)
         description:AddEmote(emoteKey,tonumber(assetId))
         return humanoid:PlayEmote(emoteKey)
     end)
-    if nativeOk then
+    if nativeOk and nativePlayed then
         task.wait(0.15)
         local newest=nil
+        local animate=character:FindFirstChild("Animate")
         for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
-            if not tracksBefore[playing] and (not newest or playing.Priority.Value>=newest.Priority.Value) then newest=playing end
+            local animation=playing.Animation
+            if not tracksBefore[playing] and animation and not (animate and animation:IsDescendantOf(animate))
+                and (not newest or playing.Priority.Value>=newest.Priority.Value) then newest=playing end
         end
         track=newest
         local clipId=track and track.Animation and emoteFavoriteKey(track.Animation.AnimationId)
@@ -8795,6 +8821,14 @@ local function playEmote(assetId,name,direction)
             state.emoteClipIds[emoteId]=clipId
         end
     end
+    if state.emotePlayRequest~=request or character~=LocalPlayer.Character then
+        if not state.emotePlayRequest and not emoteTrack and not emoteSyncActive and track then
+            track:Stop(0.15)
+            state.recoverLocomotionAfterEmote(character)
+        end
+        return
+    end
+    state.emotePlayRequest=nil
     if not track then
         local animation=Instance.new("Animation"); animation.AnimationId="rbxassetid://"..tostring(assetId)
         local ok,loaded=pcall(function() return animator:LoadAnimation(animation) end)
@@ -14645,7 +14679,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.95 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.96 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16499,7 +16533,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.95] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.96] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.95] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.96] Loaded, but this executor does not expose queue_on_teleport")
 end
