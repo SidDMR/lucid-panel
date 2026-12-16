@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.96
+--// Lucid Panel v6.0.97
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -751,7 +751,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.96",
+    Text                   = "LUCID PANEL  •  v6.0.97",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -8952,20 +8952,35 @@ local function findEmoteSyncPlayer(query)
 end
 
 local function getSyncSourceTrack(player)
-    local humanoid=player and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-    local animator=humanoid and humanoid:FindFirstChildOfClass("Animator")
-    if not animator then return nil end
+    local character=player and player.Character
+    if not character then return end
+    local animate=character:FindFirstChild("Animate")
+    local locomotion={}
+    if animate then
+        for _,slot in ipairs({"idle","walk","run","jump","fall","climb","swim","swimidle","sit","toolnone","toolslash","toollunge"}) do
+            local folder=animate:FindFirstChild(slot)
+            if not folder then continue end
+            if folder:IsA("Animation") then locomotion[emoteFavoriteKey(folder.AnimationId)]=true end
+            for _,animation in ipairs(folder:GetDescendants()) do
+                if animation:IsA("Animation") then locomotion[emoteFavoriteKey(animation.AnimationId)]=true end
+            end
+        end
+    end
     local best=nil
-    local bestWeight=-1
-    for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
-        local animation=playing.Animation
-        local animationId=animation and animation.AnimationId
-        local effectiveWeight=math.max(playing.WeightCurrent,playing.WeightTarget)
-        local valid=playing.IsPlaying and effectiveWeight>0.001 and animationId and animationId~=""
-        if valid then
-            if not best or effectiveWeight>bestWeight
-                or (effectiveWeight==bestWeight and playing.Priority.Value>best.Priority.Value) then
-                best=playing; bestWeight=effectiveWeight
+    local bestPriority,bestWeight=-math.huge,0
+    for _,controller in ipairs(character:GetChildren()) do
+        if not (controller:IsA("Humanoid") or controller:IsA("AnimationController")) then continue end
+        local animator=controller:FindFirstChildOfClass("Animator")
+        if not animator then continue end
+        for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
+            local animation=playing.Animation
+            if not animation or animation.AnimationId=="" or not playing.IsPlaying or playing.WeightTarget<=0.001
+                or animation:FindFirstAncestorOfClass("Tool") then continue end
+            local priority=playing.Priority==Enum.AnimationPriority.Core and -1 or playing.Priority.Value
+            if locomotion[emoteFavoriteKey(animation.AnimationId)] then priority=-2 end
+            local weight=math.max(playing.WeightCurrent,playing.WeightTarget)
+            if priority>bestPriority or (priority==bestPriority and weight>bestWeight) then
+                best=playing; bestPriority=priority; bestWeight=weight
             end
         end
     end
@@ -8985,6 +9000,7 @@ local function loadSyncedTrack(sourceTrack)
     local ok,loaded=pcall(function() return animator:LoadAnimation(animation) end)
     if not ok or not loaded then animation:Destroy(); return false end
     emoteAnimation=animation; emoteTrack=loaded; emoteSyncAnimationId=animationId
+    state.emoteSyncLoadDeadline=os.clock()+3
     local assetId=tonumber(tostring(animationId):match("%d+")) or animationId
     local sourceName=sourceTrack.Animation and sourceTrack.Animation.Name or ""
     if sourceName=="" or sourceName:lower()=="animation" then sourceName="Emote "..tostring(assetId) end
@@ -9114,19 +9130,23 @@ track(RunService.Heartbeat:Connect(function(dt)
     local sourceTrack=getSyncSourceTrack(emoteSyncPlayer)
     if not sourceTrack then
         emoteSyncMissingSince=emoteSyncMissingSince or os.clock()
-        -- Animation blending can briefly expose no weighted track when an
-        -- emote hands off to idle/walk/run/jump/fall. Keep Sync active and
-        -- preserve the last pose long enough for the incoming track to appear.
-        if os.clock()-emoteSyncMissingSince>0.45 and emoteTrack and emoteTrack.IsPlaying then
-            pcall(function() emoteTrack:Stop(0.1) end)
+        -- Brief gaps are normal while switching between emotes.
+        if os.clock()-emoteSyncMissingSince>0.45 and emoteSyncAnimationId then
+            if emoteTrack and emoteTrack.IsPlaying then pcall(function() emoteTrack:Stop(0.1) end) end
+            emoteSyncAnimationId=nil
+            state.updateCurrentSyncEmote(nil,nil)
         end
-        emoteStatus.Text="Tracking "..emoteSyncPlayer.Name.."..."
+        emoteStatus.Text="Waiting for an emote from "..emoteSyncPlayer.Name
         return
     end
     emoteSyncMissingSince=nil
     local sourceId=sourceTrack.Animation and sourceTrack.Animation.AnimationId
     if not emoteTrack or sourceId~=emoteSyncAnimationId then
         if not loadSyncedTrack(sourceTrack) then emoteStatus.Text="Could not load target emote"; return end
+    end
+    if emoteTrack.Length<=0 then
+        emoteStatus.Text=os.clock()<state.emoteSyncLoadDeadline and "Loading target animation…" or "Target animation unavailable on your avatar"
+        return
     end
     if state.emotePoseHeld then
         pcall(function() emoteTrack:AdjustSpeed(0) end)
@@ -14679,7 +14699,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.96 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.97 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16533,7 +16553,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.96] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.97] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.96] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.97] Loaded, but this executor does not expose queue_on_teleport")
 end
