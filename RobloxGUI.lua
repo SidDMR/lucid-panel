@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.99
+--// Lucid Panel v6.0.100
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -103,7 +103,7 @@ local function makeResizableWindow(window, minimumWidth, minimumHeight)
         return UserInputService:GetMouseLocation()
     end
     handle.InputBegan:Connect(function(input)
-        if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        if not resizing and (input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch) then
             resizeInput=input
             startPointer=pointerPosition()
             startSize=Vector2.new(window.Size.X.Offset,window.Size.Y.Offset)
@@ -113,9 +113,8 @@ local function makeResizableWindow(window, minimumWidth, minimumHeight)
         end
     end)
     track(UserInputService.InputChanged:Connect(function(input)
-        if resizing and startPointer and startSize
-            and (input==resizeInput or input.UserInputType==Enum.UserInputType.MouseMovement
-                or input.UserInputType==Enum.UserInputType.Touch) then
+        if resizing and window.Visible and window.Parent and (input==resizeInput
+            or (resizeInput.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement)) then
             local delta=(pointerPosition()-startPointer)/startScale
             local area=window.Parent.AbsoluteSize
             window.Size=UDim2.fromOffset(
@@ -124,10 +123,11 @@ local function makeResizableWindow(window, minimumWidth, minimumHeight)
         end
     end))
     track(UserInputService.InputEnded:Connect(function(input)
-        if input==resizeInput or input.UserInputType==Enum.UserInputType.MouseButton1 then
+        if input==resizeInput then
             resizing=false; resizeInput=nil; startPointer=nil; startSize=nil
         end
     end))
+    track(UserInputService.WindowFocusReleased:Connect(function() resizing=false; resizeInput=nil end))
     return handle
 end
 
@@ -751,7 +751,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.99",
+    Text                   = "LUCID PANEL  •  v6.0.100",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -1009,6 +1009,7 @@ local function createCategory(name, order, openByDefault)
     local dockExpanded=true
     local expandedSize=dock.Size
     collapseDockButton.MouseButton1Click:Connect(function()
+        if dockExpanded then expandedSize=dock.Size end
         dockExpanded=not dockExpanded
         dockContent.Visible=dockExpanded
         dockResize.Visible=dockExpanded
@@ -1104,7 +1105,7 @@ state.initializeLucidDock=function()
     local dock=create("Frame",{Name="LucidBottomDock",Size=UDim2.new(0,game.PlaceId==136070094363960 and 646 or 606,0,42),
         AnchorPoint=Vector2.new(0.5,1),Position=UDim2.new(0.5,0,1,-10),
         BackgroundColor3=Color3.fromRGB(17,17,22),BackgroundTransparency=0.12,
-        BorderSizePixel=0,Active=true,Draggable=true,ZIndex=150,Parent=screenGui})
+        BorderSizePixel=0,Active=true,Draggable=false,ZIndex=150,Parent=screenGui})
     state.lucidDock=dock
     create("UICorner",{CornerRadius=UDim.new(0,11),Parent=dock})
     state.lucidDockStroke=create("UIStroke",{Color=Color3.fromRGB(145,90,235),Thickness=1.2,Transparency=0.35,Parent=dock})
@@ -1203,10 +1204,16 @@ state.initializeLucidDock=function()
         BackgroundColor3=Color3.fromRGB(82,58,145),BackgroundTransparency=0.15,BorderSizePixel=0,
         Text="",AutoButtonColor=false,Active=true,ZIndex=153,Parent=dock})
     create("UICorner",{CornerRadius=UDim.new(1,0),Parent=dragHandle})
-    local stats=create("TextLabel",{Size=UDim2.new(0,138,0,18),Position=UDim2.new(0,8,0,3),Active=true,
-        BackgroundTransparency=1,Text="● FPS --    ● DATA --ms",TextColor3=Color3.fromRGB(205,205,215),
-        TextSize=10,Font=Enum.Font.GothamSemibold,TextXAlignment=Enum.TextXAlignment.Left,
-        TextYAlignment=Enum.TextYAlignment.Top,RichText=true,ZIndex=151,Parent=dock})
+    local function dockMetric(name,x,width)
+        local label=create("TextLabel",{Name=name.."Metric",Size=UDim2.fromOffset(width,18),Position=UDim2.fromOffset(x,3),Active=true,
+            BackgroundTransparency=1,Text="● "..name.." --",TextColor3=Color3.fromRGB(205,205,215),
+            TextScaled=true,Font=Enum.Font.GothamSemibold,TextXAlignment=Enum.TextXAlignment.Left,
+            TextYAlignment=Enum.TextYAlignment.Center,RichText=true,ZIndex=151,Parent=dock})
+        create("UITextSizeConstraint",{MinTextSize=1,MaxTextSize=10,Parent=label})
+        return label
+    end
+    local fpsLabel=dockMetric("FPS",8,60)
+    local pingLabel=dockMetric("PING",72,80)
     local executorLabel=create("TextLabel",{Size=UDim2.new(0,82,0,16),Position=UDim2.new(0,8,0,22),Active=true,
         BackgroundTransparency=1,BorderSizePixel=0,Text="● Potassium",TextColor3=Color3.fromRGB(55,215,235),
         TextSize=9,Font=Enum.Font.GothamSemibold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=151,Parent=dock})
@@ -1293,26 +1300,38 @@ state.initializeLucidDock=function()
                     or (state.currentThemePalette and state.currentThemePalette.muted or Color3.fromRGB(205,205,215)) end
         end
     end
-    local dockDragging=false
+    local dockDragInput
     local dockDragStart
     local dockStart
     local function beginDockDrag(input)
-        if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-            dockDragging=true; dockDragStart=input.Position; dockStart=dock.Position
+        if not dockDragInput and (input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch) then
+            dockDragInput=input; dockDragStart=input.Position; dockStart=dock.Position
         end
     end
-    stats.InputBegan:Connect(beginDockDrag); executorLabel.InputBegan:Connect(beginDockDrag)
+    fpsLabel.InputBegan:Connect(beginDockDrag); pingLabel.InputBegan:Connect(beginDockDrag); executorLabel.InputBegan:Connect(beginDockDrag)
     brand.InputBegan:Connect(beginDockDrag)
     dragHandle.InputBegan:Connect(beginDockDrag)
     track(UserInputService.InputChanged:Connect(function(input)
-        if dockDragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+        if dockDragInput and dock.Visible and (input==dockDragInput or (dockDragInput.UserInputType==Enum.UserInputType.MouseButton1
+            and input.UserInputType==Enum.UserInputType.MouseMovement)) then
             local delta=input.Position-dockDragStart
             dock.Position=UDim2.new(dockStart.X.Scale,dockStart.X.Offset+delta.X,dockStart.Y.Scale,dockStart.Y.Offset+delta.Y)
         end
     end))
     track(UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dockDragging=false end
+        if input==dockDragInput then dockDragInput=nil end
     end))
+    track(UserInputService.WindowFocusReleased:Connect(function() dockDragInput=nil end))
+    local function fitDock()
+        state.fitWindowToViewport(dock,true)
+        state.fitWindowToViewport(launcher,false)
+    end
+    for _,object in ipairs({dock,launcher}) do
+        track(object:GetPropertyChangedSignal("Position"):Connect(fitDock))
+        track(object:GetPropertyChangedSignal("Visible"):Connect(fitDock))
+    end
+    track(screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitDock))
+    fitDock()
     state.themeNewInstance=function(instance)
         local palette=state.currentThemePalette
         if not palette or instance:GetAttribute("LucidKeepColors") then return end
@@ -1390,12 +1409,11 @@ state.initializeLucidDock=function()
         mainStroke.Color=palette.stroke or palette.accent; state.lucidDockStroke.Color=palette.stroke or palette.accent
         if state.mainTitle then state.mainTitle.TextColor3=state.accentColor:Lerp(Color3.new(1,1,1),0.35) end
         if state.opacityFill then state.opacityFill.BackgroundColor3=state.accentColor end
-        state.mainNavigation.apply(); state.refreshLucidDock()
+        state.mainNavigation.apply(true); state.refreshLucidDock()
         if state.accentThemeLabel then state.accentThemeLabel.Text="Theme: "..name end
     end
     local frames=0
     local elapsed=0
-    local lastStatsText=nil
     local function metricHex(value,low,mid,high,higherIsBetter)
         local red=Color3.fromRGB(235,70,80)
         local yellow=Color3.fromRGB(235,190,65)
@@ -1422,9 +1440,12 @@ state.initializeLucidDock=function()
         local ping=measurement.data or measurement.network
         local fpsColor=metricHex(fps,60,180,300,true)
         local pingColor=ping and metricHex(ping,1,150,300,false) or "#A0A0A0"
-        local metric=measurement.data and "DATA" or "NET"
-        local nextText=string.format('<font color="%s">● FPS %d</font>    <font color="%s">● %s %s</font>',fpsColor,fps,pingColor,metric,state.latencyApi.ms(ping):gsub(" ms$","ms"))
-        if nextText~=lastStatsText then stats.Text=nextText; lastStatsText=nextText end
+        local fpsValue=fps>9999 and "9999+" or tostring(fps)
+        local pingValue=ping and (ping>9999 and "9999+ms" or state.latencyApi.ms(ping):gsub(" ms$","ms")) or "--"
+        local nextFps=string.format('<font color="%s">● FPS %s</font>',fpsColor,fpsValue)
+        local nextPing=string.format('<font color="%s">● PING %s</font>',pingColor,pingValue)
+        if fpsLabel.Text~=nextFps then fpsLabel.Text=nextFps end
+        if pingLabel.Text~=nextPing then pingLabel.Text=nextPing end
     end))
     track(mainFrame:GetPropertyChangedSignal("Visible"):Connect(state.refreshLucidDock))
     state.applyAccentTheme(state.accentTheme)
@@ -14808,7 +14829,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.99 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.100 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16167,22 +16188,46 @@ state.initializeCommandConsole=function()
     end
     local consoleBelow=false
     local consoleSettingsPath="LucidPanel/command_console.json"
-    local function setConsoleBelow(below)
-        consoleBelow=below==true
-        if consoleBelow then
+    local function positionConsole()
+        local dock=state.lucidDock
+        local height=screenGui.AbsoluteSize.Y
+        local dockHeight=dock.AbsoluteSize.Y
+        if height<=0 or dockHeight<=0 then return end
+        local scale=dockHeight/dock.Size.Y.Offset
+        local top=dock.Position.Y.Scale*height+dock.Position.Y.Offset-dockHeight*dock.AnchorPoint.Y
+        local above=math.max(0,top-state.windowSafeTop(screenGui))/scale
+        local below=math.max(0,height-top-dockHeight)/scale
+        local required=browser.Visible and 446 or 88
+        local useBelow=consoleBelow
+        local preferred=useBelow and below or above
+        local alternate=useBelow and above or below
+        if preferred<required and alternate>preferred then useBelow=not useBelow end
+        local room=useBelow and below or above
+        browser.Size=UDim2.fromOffset(330,math.clamp(room-96,100,350))
+        if useBelow then
             console.AnchorPoint=Vector2.new(0.5,0)
             console.Position=UDim2.new(0.5,0,1,8)
             browser.AnchorPoint=Vector2.new(0.5,0)
             browser.Position=UDim2.new(0.5,0,1,96)
-            collapseButton.Text="▲"
         else
             console.AnchorPoint=Vector2.new(0.5,1)
             console.Position=UDim2.new(0.5,0,0,-8)
             browser.AnchorPoint=Vector2.new(0.5,1)
             browser.Position=UDim2.new(0.5,0,0,-88)
-            collapseButton.Text="▼"
         end
+        collapseButton.Text=consoleBelow and "▲" or "▼"
     end
+    local function setConsoleBelow(below)
+        consoleBelow=below==true
+        positionConsole()
+    end
+    for _,property in ipairs({"Position","AbsoluteSize"}) do
+        track(state.lucidDock:GetPropertyChangedSignal(property):Connect(positionConsole))
+    end
+    track(screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(positionConsole))
+    track(console:GetPropertyChangedSignal("Visible"):Connect(positionConsole))
+    track(browser:GetPropertyChangedSignal("Visible"):Connect(positionConsole))
+    positionConsole()
     -- Global interface preference: independent of the currently loaded profile.
     if readfile then
         local ok,saved=pcall(function() return HttpService:JSONDecode(readfile(consoleSettingsPath)) end)
@@ -16705,7 +16750,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.99] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.100] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.99] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.100] Loaded, but this executor does not expose queue_on_teleport")
 end
