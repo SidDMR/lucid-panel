@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.98
+--// Lucid Panel v6.0.99
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -751,7 +751,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.98",
+    Text                   = "LUCID PANEL  •  v6.0.99",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -2476,9 +2476,11 @@ jhToggle(function(on)
     -- Always read the current box value when toggling
     local num = tonumber(jhBox.Text)
     if num then
-        state.jumpHeightValue = num
+        state.jumpHeightValue = math.clamp(num,0,100)
     end
+    jhBox.Text=tostring(state.jumpHeightValue)
     state.jumpHeightLocked = on
+    if not on then return end
     -- Apply immediately
     local char = LocalPlayer.Character
     if char then
@@ -2493,7 +2495,9 @@ end)
 jhBox.FocusLost:Connect(function()
     local num = tonumber(jhBox.Text)
     if num then
+        num=math.clamp(num,0,100)
         state.jumpHeightValue = num
+        jhBox.Text=tostring(num)
         local char = LocalPlayer.Character
         if char then
             local h = char:FindFirstChildOfClass("Humanoid")
@@ -14804,15 +14808,18 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.98 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.99 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
-    Font=Enum.Font.Code, TextWrapped=true, TextXAlignment=Enum.TextXAlignment.Left,
+    Font=Enum.Font.Code, TextWrapped=true, AutomaticSize=Enum.AutomaticSize.Y, TextXAlignment=Enum.TextXAlignment.Left,
     TextYAlignment=Enum.TextYAlignment.Top, LayoutOrder=nextOrder(), Parent=currentSection })
 create("UICorner", { CornerRadius=UDim.new(0,6), Parent=diagnosticsLabel })
 actionButton("Copy Diagnostic Report", function(button)
-    if setclipboard then setclipboard(diagnosticsLabel.Text); button.Text="Report copied" else button.Text="Clipboard unavailable" end
+    if not setclipboard then button.Text="Clipboard unavailable"; return end
+    if state.updateDiagnostics then state.updateDiagnostics() end
+    local ok=pcall(setclipboard,diagnosticsLabel.Text)
+    button.Text=ok and "Report copied" or "Copy failed"
 end)
 do
     sectionLabel("Velocity Test",nextOrder())
@@ -16204,37 +16211,80 @@ state.initializeCommandConsole=function()
 end
 state.initializeCommandConsole()
 
-task.spawn(function()
-    local diagnosticsFailed=false
-    while screenGui.Parent do
-        if diagnosticsFailed then break end
-        local diagnosticsVisible=(mainFrame.Visible and state.mainNavigation.active=="Settings" and categoryMeta.Diagnostics.isOpen())
-            or (categoryMeta.Diagnostics.dock and categoryMeta.Diagnostics.dock.Visible
-                and categoryMeta.Diagnostics.body.Parent.Visible)
-        local ok, err=true,nil
-        if diagnosticsVisible then ok,err=pcall(function()
+do
+    local sampler,visibilityConnections=nil,{}
+    local lastError
+    state.updateDiagnostics=function()
+        local ok,text=pcall(function()
             local char=LocalPlayer.Character; local h=char and char:FindFirstChildOfClass("Humanoid")
             local root=char and char:FindFirstChild("HumanoidRootPart")
-            local rig=h and tostring(h.RigType):gsub("Enum.HumanoidRigType.","") or "None"
-            local humanoidState=h and tostring(h:GetState()):gsub("Enum.HumanoidStateType.","") or "None"
+            local rig=h and h.RigType.Name or "None"
+            local humanoidState=h and h:GetState().Name or "None"
             local speed=root and math.floor(root.AssemblyLinearVelocity.Magnitude+0.5) or 0
+            local jump="—"
+            if h then
+                if h.UseJumpPower then
+                    jump=string.format("— | JumpPower: %.1f",h.JumpPower)
+                    if workspace.Gravity>0 then jump=string.format("~%.2f | JumpPower: %.1f",h.JumpPower^2/(2*workspace.Gravity),h.JumpPower) end
+                else
+                    jump=string.format("%.2f%s",h.JumpHeight,state.jumpHeightLocked and " (locked)" or "")
+                end
+                if not h:GetStateEnabled(Enum.HumanoidStateType.Jumping) then jump..=" | Jumping disabled" end
+            end
             local activeCount=0; for _,enabled in pairs(activeFeatures) do if enabled then activeCount=activeCount+1 end end
             local detachedCount=0; for _,item in ipairs(detachableWindows) do if item.isDetached() then detachedCount=detachedCount+1 end end
-            local text=string.format("Place: %s | Kills: %d\nRig: %s | State: %s\nWalkSpeed: %s | HipHeight: %s | Velocity: %s\nLucid: %d connections | %d active | %d detached | %s\nActive: %s",
+            return string.format("Place: %s | Kills: %d\nRig: %s | State: %s\nWalkSpeed: %s | HipHeight: %s | Velocity: %s\nJump Height: %s\nLucid: %d connections | %d active | %d detached | %s\nActive: %s",
                 tostring(game.PlaceId),state.killCounterApi and state.killCounterApi.getCount() or 0,
                 rig, humanoidState, h and tostring(h.WalkSpeed) or "-",
-                h and string.format("%.2f",h.HipHeight) or "-", speed,#connections,activeCount,detachedCount,
+                h and string.format("%.2f",h.HipHeight) or "-",speed,jump,#connections,activeCount,detachedCount,
                 state.lowPerformanceMode and "LOW PERF" or "NORMAL",statusLabelRef and statusLabelRef.Text or "Anti-AFK")
-            if diagnosticsLabel.Text~=text then diagnosticsLabel.Text=text end
-        end) end
+        end)
         if not ok then
-            diagnosticsLabel.Text="Diagnostics unavailable\n"..tostring(err)
-            warn("[Lucid v4 / Diagnostics] "..tostring(err))
-            diagnosticsFailed=true
-        end
-        task.wait(diagnosticsVisible and (state.lowPerformanceMode and 2.5 or 1) or 2)
+            if lastError~=text then warn("[Lucid / Diagnostics] "..tostring(text)); lastError=text end
+            text="Diagnostics temporarily unavailable\n"..tostring(text)
+        else lastError=nil end
+        if diagnosticsLabel.Text~=text then diagnosticsLabel.Text=text end
     end
-end)
+    local function syncVisibility()
+        local ancestor=diagnosticsLabel
+        while ancestor and ancestor:IsA("GuiObject") and ancestor.Visible do ancestor=ancestor.Parent end
+        local visible=screenGui.Parent and screenGui.Enabled and ancestor==screenGui
+        if not visible then
+            if sampler then sampler:Disconnect(); sampler=nil end
+            return
+        end
+        if sampler then return end
+        state.updateDiagnostics()
+        local elapsed=0
+        sampler=RunService.Heartbeat:Connect(function(dt)
+            elapsed+=dt
+            if elapsed<(state.lowPerformanceMode and 0.5 or 0.2) then return end
+            elapsed=0
+            state.updateDiagnostics()
+        end)
+    end
+    local function clearVisibilityConnections()
+        for _,connection in ipairs(visibilityConnections) do connection:Disconnect() end
+        table.clear(visibilityConnections)
+    end
+    local function bindVisibility()
+        clearVisibilityConnections()
+        local ancestor=diagnosticsLabel
+        while ancestor and ancestor:IsA("GuiObject") do
+            table.insert(visibilityConnections,ancestor:GetPropertyChangedSignal("Visible"):Connect(syncVisibility))
+            ancestor=ancestor.Parent
+        end
+        syncVisibility()
+    end
+    track(diagnosticsLabel.AncestryChanged:Connect(bindVisibility))
+    track(screenGui:GetPropertyChangedSignal("Enabled"):Connect(syncVisibility))
+    bindVisibility()
+    addCleanup(function()
+        clearVisibilityConnections()
+        if sampler then sampler:Disconnect() end
+        state.updateDiagnostics=nil
+    end)
+end
 end
 
 state.toolkitInitializationOk,state.toolkitInitializationError=pcall(initializeV4Toolkit)
@@ -16453,11 +16503,8 @@ track(RunService.Heartbeat:Connect(function(dt)
 
     -- JumpHeight lock
     if h and state.jumpHeightLocked then
-        h.UseJumpPower = false
-        h.JumpHeight = state.jumpHeightValue
-        pcall(function()
-            h.JumpPower = state.jumpHeightValue * 10
-        end)
+        if h.UseJumpPower then h.UseJumpPower=false end
+        if math.abs(h.JumpHeight-state.jumpHeightValue)>0.0001 then h.JumpHeight=state.jumpHeightValue end
     end
 
     -- Max Zoom lock
@@ -16658,7 +16705,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.98] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.99] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.98] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.99] Loaded, but this executor does not expose queue_on_teleport")
 end
