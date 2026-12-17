@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.102
+--// Lucid Panel v6.0.103
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -745,7 +745,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.102",
+    Text                   = "LUCID PANEL  •  v6.0.103",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -5666,6 +5666,8 @@ end))
 -- ════════════════════════════════════════════════════════════
 statusLabelRef = create("TextLabel", {
     Size                   = UDim2.new(1, 0, 0, 16),
+    AutomaticSize          = Enum.AutomaticSize.Y,
+    TextWrapped            = true,
     BackgroundTransparency = 1,
     Text                   = "Anti-AFK",
     TextColor3             = Color3.fromRGB(80, 225, 125),
@@ -14821,7 +14823,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.102 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.103 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16742,7 +16744,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.102] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.103] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.102] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.103] Loaded, but this executor does not expose queue_on_teleport")
 end
