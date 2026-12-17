@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.100
+--// Lucid Panel v6.0.101
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -96,16 +96,10 @@ local function makeResizableWindow(window, minimumWidth, minimumHeight)
     local startSize=nil
     local startScale=1
     local resizeInput=nil
-    local function pointerPosition()
-        if resizeInput and resizeInput.UserInputType==Enum.UserInputType.Touch then
-            return Vector2.new(resizeInput.Position.X,resizeInput.Position.Y)
-        end
-        return UserInputService:GetMouseLocation()
-    end
     handle.InputBegan:Connect(function(input)
         if not resizing and (input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch) then
             resizeInput=input
-            startPointer=pointerPosition()
+            startPointer=Vector2.new(input.Position.X,input.Position.Y)
             startSize=Vector2.new(window.Size.X.Offset,window.Size.Y.Offset)
             local scale=window:FindFirstChildOfClass("UIScale")
             startScale=scale and math.max(0.001,scale.Scale) or 1
@@ -115,7 +109,7 @@ local function makeResizableWindow(window, minimumWidth, minimumHeight)
     track(UserInputService.InputChanged:Connect(function(input)
         if resizing and window.Visible and window.Parent and (input==resizeInput
             or (resizeInput.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement)) then
-            local delta=(pointerPosition()-startPointer)/startScale
+            local delta=(Vector2.new(input.Position.X,input.Position.Y)-startPointer)/startScale
             local area=window.Parent.AbsoluteSize
             window.Size=UDim2.fromOffset(
                 math.clamp(startSize.X+delta.X,minimumWidth,math.max(minimumWidth,area.X-12)),
@@ -751,7 +745,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -112, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.100",
+    Text                   = "LUCID PANEL  •  v6.0.101",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 16,
     TextScaled             = true,
@@ -1110,7 +1104,7 @@ state.initializeLucidDock=function()
     create("UICorner",{CornerRadius=UDim.new(0,11),Parent=dock})
     state.lucidDockStroke=create("UIStroke",{Color=Color3.fromRGB(145,90,235),Thickness=1.2,Transparency=0.35,Parent=dock})
     local launcher=create("TextButton",{Name="LucidDockLauncher",Size=UDim2.fromOffset(36,36),
-        AnchorPoint=dock.AnchorPoint,Position=dock.Position,BackgroundColor3=dock.BackgroundColor3,
+        AnchorPoint=Vector2.new(0,1),Position=dock.Position,BackgroundColor3=dock.BackgroundColor3,
         BorderSizePixel=0,Text="",Active=true,Visible=false,ZIndex=150,Parent=screenGui})
     create("UICorner",{CornerRadius=UDim.new(0,9),Parent=launcher})
     local launcherStroke=create("UIStroke",{Thickness=1.2,Transparency=0.35,Parent=launcher})
@@ -1128,6 +1122,11 @@ state.initializeLucidDock=function()
         launcher.Visible=dockMode=="minimized" and not state.photoModeEnabled
     end
     state.setLucidDockMode=function(mode)
+        if mode=="minimized" and dockMode~="minimized" then
+            local position=dock.Position
+            launcher.Position=UDim2.new(position.X.Scale,position.X.Offset-dock.AbsoluteSize.X*dock.AnchorPoint.X,
+                position.Y.Scale,position.Y.Offset)
+        end
         dockMode=mode
         if mode~="expanded" and state.toggleCommandConsole then state.toggleCommandConsole(false) end
         state.refreshLucidDockVisibility()
@@ -1142,11 +1141,6 @@ state.initializeLucidDock=function()
         local touch=Enum.UserInputType.Touch
         local pointer,pointerStart,launcherStart
         local dragged=false
-        local independentlyPositioned=false
-
-        track(dock:GetPropertyChangedSignal("Position"):Connect(function()
-            if not independentlyPositioned then launcher.Position=dock.Position end
-        end))
         launcher.InputBegan:Connect(function(input)
             if pointer or (input.UserInputType~=mouseButton and input.UserInputType~=touch) then return end
             pointer,pointerStart,launcherStart=input,input.Position,launcher.Position
@@ -1161,7 +1155,6 @@ state.initializeLucidDock=function()
             local delta=input.Position-pointerStart
             if not dragged and delta.Magnitude<5 then return end
             dragged=true
-            independentlyPositioned=true
 
             local area=screenGui.AbsoluteSize
             local size=launcher.AbsoluteSize
@@ -14829,7 +14822,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.100 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.101 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16750,7 +16743,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.100] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.101] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.100] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.101] Loaded, but this executor does not expose queue_on_teleport")
 end
