@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.103
+--// Lucid Panel v6.0.104
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -89,8 +89,15 @@ local function makeResizableWindow(window, minimumWidth, minimumHeight)
     window:SetAttribute("LucidMinimumHeight",minimumHeight)
     local handle=create("TextButton",{Name="ResizeHandle",Size=UDim2.new(0,20,0,20),
         Position=UDim2.new(1,-20,1,-20),BackgroundTransparency=1,BorderSizePixel=0,
-        Text="◢",TextColor3=Color3.fromRGB(155,135,205),TextSize=16,
-        Font=Enum.Font.GothamBold,ZIndex=100,Active=true,AutoButtonColor=false,Parent=window})
+        Text="",ZIndex=100,Active=true,AutoButtonColor=false,Parent=window})
+    for index,length in ipairs({12,6}) do
+        local grip=create("Frame",{Size=UDim2.fromOffset(length,2),AnchorPoint=Vector2.new(0.5,0.5),
+            Position=UDim2.fromOffset(8+index*3,8+index*3),Rotation=-45,
+            BackgroundColor3=Color3.fromRGB(155,135,205),BorderSizePixel=0,ZIndex=101})
+        grip:SetAttribute("LucidThemeBackgroundRole","muted")
+        if state.themeNewInstance then state.themeNewInstance(grip) end
+        grip.Parent=handle
+    end
     local resizing=false
     local startPointer=nil
     local startSize=nil
@@ -742,10 +749,10 @@ track(UserInputService.InputEnded:Connect(function(input)
 end))
 
 state.mainTitle=create("TextLabel", {
-    Size                   = UDim2.new(1, -112, 1, 0),
+    Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.103",
+    Text                   = "LUCID PANEL  •  v6.0.104",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -1615,17 +1622,36 @@ local function styledBox(parent, props)
 end
 
 state.addRenameButton=function(row,label,name,rightOffset,rename)
-    local pencil=create("TextButton",{Size=UDim2.fromOffset(26,26),Position=UDim2.new(1,-rightOffset,0,0),
-        BackgroundColor3=Color3.fromRGB(64,53,89),BorderSizePixel=0,Text="✎",TextSize=14,
-        TextColor3=Color3.fromRGB(240,233,250),Font=Enum.Font.Gotham,Parent=row})
-    create("UICorner",{CornerRadius=UDim.new(0,5),Parent=pencil})
+    local button=create("TextButton",{Name="RenameButton",Size=UDim2.fromOffset(26,26),
+        Position=UDim2.new(1,-rightOffset,0,0),BackgroundColor3=Color3.fromRGB(64,53,89),
+        BorderSizePixel=0,Text="",TextColor3=Color3.fromRGB(240,233,250),Parent=row})
+    create("UICorner",{CornerRadius=UDim.new(0,5),Parent=button})
+    local pencil=create("Frame",{Name="Pencil",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Parent=button})
+    local check=create("Frame",{Name="Check",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false,Parent=button})
+    local function stroke(parent,x1,y1,x2,y2,thickness)
+        local dx,dy=x2-x1,y2-y1
+        local line=create("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromOffset((x1+x2)/2,(y1+y2)/2),
+            Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),thickness),Rotation=math.deg(math.atan2(dy,dx)),
+            BackgroundColor3=button.TextColor3,BorderSizePixel=0})
+        line:SetAttribute("LucidThemeBackgroundRole","text")
+        if state.themeNewInstance then state.themeNewInstance(line) end
+        line.Parent=parent
+    end
+    stroke(pencil,7,19,10,16,2)
+    stroke(pencil,9,17,16,10,5)
+    stroke(pencil,17,9,19,7,5)
+    stroke(check,7,13,11.5,17.5,2)
+    stroke(check,10.5,17.5,19,9,2)
     local editor
     local function closeEditor()
         local box=editor
         editor=nil
         if box then box:Destroy() end
         if label.Parent then label.Visible=true end
-        if pencil.Parent then pencil.Text="✎" end
+        if button.Parent then
+            pencil.Visible=true
+            check.Visible=false
+        end
     end
     local function submit()
         if not editor then return end
@@ -1638,10 +1664,12 @@ state.addRenameButton=function(row,label,name,rightOffset,rename)
         if ok then closeEditor() end
         if message then notifyLucid("Rename",message,ok and Color3.fromRGB(75,210,120) or Color3.fromRGB(235,175,70)) end
     end
-    pencil.Activated:Connect(function()
+    button.Activated:Connect(function()
         if editor then submit(); return end
         editor=styledBox(row,{Size=label.Size,Position=label.Position,Text=name,ClearTextOnFocus=false})
-        label.Visible=false; pencil.Text="✓"
+        label.Visible=false
+        pencil.Visible=false
+        check.Visible=true
         editor.FocusLost:Connect(function(enterPressed) if enterPressed then submit() end end)
         editor.InputBegan:Connect(function(input) if input.KeyCode==Enum.KeyCode.Escape then closeEditor() end end)
         editor:CaptureFocus()
@@ -14823,7 +14851,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.103 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.104 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16744,7 +16772,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.103] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.104] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.103] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.104] Loaded, but this executor does not expose queue_on_teleport")
 end
