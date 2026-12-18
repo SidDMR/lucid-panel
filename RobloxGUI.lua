@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.106
+--// Lucid Panel v6.0.107
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -752,7 +752,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.106",
+    Text                   = "LUCID PANEL  •  v6.0.107",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -2587,15 +2587,15 @@ coordBox.FocusLost:Connect(function()
 end)
 
 -- Helper to parse the single coord box
-local function parseCoordBox()
-    local str = coordBox.Text:match("^%s*(.-)%s*$")
+local function parseCoordinates(text)
+    local str = text:match("^%s*(.-)%s*$")
     if not str or str == "" then return nil, nil, nil end
     -- Try comma-separated: "x, y, z"
     local number = "([%+%-]?%d*%.?%d+)"
-    local x, y, z = str:match(number .. "%s*,%s*" .. number .. "%s*,%s*" .. number)
+    local x, y, z = str:match("^" .. number .. "%s*,%s*" .. number .. "%s*,%s*" .. number .. "$")
     -- Fallback to space-separated: "x y z"
     if not x then
-        x, y, z = str:match(number .. "%s+" .. number .. "%s+" .. number)
+        x, y, z = str:match("^" .. number .. "%s+" .. number .. "%s+" .. number .. "$")
     end
     return tonumber(x), tonumber(y), tonumber(z)
 end
@@ -2642,25 +2642,35 @@ copyBtn.MouseButton1Click:Connect(function()
     task.delay(1.2,function() if copyBtn.Parent then copyBtn.Text="Copy" end end)
 end)
 
-tpBtn.MouseButton1Click:Connect(function()
-    local nx, ny, nz = parseCoordBox()
-    if nx and ny and nz then
-        local char = LocalPlayer.Character
-        if char and char:FindFirstChild("HumanoidRootPart") then
-            local hrp = char.HumanoidRootPart
-            -- Briefly anchor to prevent physics from fighting the teleport
-            local wasAnchored = hrp.Anchored
-            hrp.Anchored = true
-            hrp.CFrame = CFrame.new(nx, ny, nz)
-            task.delay(0.1, function()
-                if hrp and hrp.Parent then
-                    hrp.Anchored = wasAnchored
-                end
-            end)
+do
+    local pending=setmetatable({},{__mode="k"})
+    state.goToCoordinates=function(text)
+        local x,y,z=parseCoordinates(text)
+        if not x or not y or not z or math.abs(x)==math.huge or math.abs(y)==math.huge or math.abs(z)==math.huge then
+            return false,"Use go X, Y, Z"
         end
-        tpBtn.Text = "Done!"
-        task.delay(1.2, function() tpBtn.Text = "Teleport" end)
+        local character=LocalPlayer.Character
+        local root=character and character:FindFirstChild("HumanoidRootPart")
+        if not root then return false,"Character position unavailable" end
+        local previous=pending[root]
+        local request={anchored=root.Anchored}
+        if previous then request.anchored=previous.anchored end
+        pending[root]=request
+        root.Anchored=true
+        task.delay(0.1,function()
+            if pending[root]~=request then return end
+            pending[root]=nil
+            if root.Parent then root.Anchored=request.anchored end
+        end)
+        root.CFrame=CFrame.new(x,y,z)
+        return true,string.format("Teleported to %.2f, %.2f, %.2f",x,y,z)
     end
+end
+tpBtn.MouseButton1Click:Connect(function()
+    local ok,message=state.goToCoordinates(coordBox.Text)
+    tpBtn.Text=ok and "Done!" or "Teleport failed"
+    if not ok then notifyLucid("Coordinates",message,Color3.fromRGB(235,175,70)) end
+    task.delay(1.2,function() if tpBtn.Parent then tpBtn.Text="Teleport" end end)
     -- Clear edited flag so live update resumes
     coordEdited = false
 end)
@@ -14855,7 +14865,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.106 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.107 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15613,6 +15623,7 @@ state.initializeCommandConsole=function()
             {command="!waypoint goto <name>",description="Teleport to a named waypoint"},
             {command="!waypoint list",description="List saved waypoints"},
             {command="!copycoords",description="Copy your current X, Y, Z coordinates to the clipboard"},
+            {command="!go <X, Y, Z>",description="Teleport to coordinates pasted from copycoords"},
             {command="!waypoint save <name>",description="Save your current position"},
             {command="!waypoint show <on|off>",description="Control waypoint markers"},
             {command="!wp <name>",description="Save or update a waypoint"},
@@ -16075,6 +16086,10 @@ state.initializeCommandConsole=function()
             return
         elseif command=="showwaypoints" or command=="waypointmarkers" then
             local setter=toggleRegistry["Show Waypoint Markers"]; setter(boolArgument(rest,activeFeatures["Show Waypoint Markers"])); finish(true,"Waypoint markers updated"); return
+        elseif command=="go" then
+            local ok,message=state.goToCoordinates(rest)
+            finish(ok,message)
+            return
         elseif command=="copycoords" then
             local ok,message=state.copyCurrentCoordinates()
             finish(ok,message)
@@ -16781,7 +16796,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.106] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.107] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.106] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.107] Loaded, but this executor does not expose queue_on_teleport")
 end
