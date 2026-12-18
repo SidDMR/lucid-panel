@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.105
+--// Lucid Panel v6.0.106
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -752,7 +752,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.105",
+    Text                   = "LUCID PANEL  •  v6.0.106",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -2623,19 +2623,23 @@ end
 local copyBtn = coordButton("Copy", 0, Color3.fromRGB(55, 50, 80))
 local tpBtn   = coordButton("Teleport", 95, Color3.fromRGB(70, 40, 120))
 
+state.copyCurrentCoordinates=function()
+    local character=LocalPlayer.Character
+    local root=character and character:FindFirstChild("HumanoidRootPart")
+    if not root then return false,"Character position unavailable" end
+    local copy=type(setclipboard)=="function" and setclipboard or toclipboard
+    if type(copy)~="function" then return false,"Clipboard unavailable" end
+    local pos=root.Position
+    local coordinates=string.format("%.2f, %.2f, %.2f",pos.X,pos.Y,pos.Z)
+    local ok,result=pcall(copy,coordinates)
+    if not ok or result==false then return false,"Could not copy coordinates" end
+    return true,"Coordinates copied: "..coordinates
+end
 copyBtn.MouseButton1Click:Connect(function()
-    local char = LocalPlayer.Character
-    if char and char:FindFirstChild("HumanoidRootPart") then
-        local pos = char.HumanoidRootPart.Position
-        local str = string.format("%.2f, %.2f, %.2f", pos.X, pos.Y, pos.Z)
-        if setclipboard then
-            setclipboard(str)
-        elseif toclipboard then
-            toclipboard(str)
-        end
-        copyBtn.Text = "Copied!"
-        task.delay(1.2, function() copyBtn.Text = "Copy" end)
-    end
+    local ok,message=state.copyCurrentCoordinates()
+    copyBtn.Text=ok and "Copied!" or "Copy failed"
+    if not ok then notifyLucid("Coordinates",message,Color3.fromRGB(235,175,70)) end
+    task.delay(1.2,function() if copyBtn.Parent then copyBtn.Text="Copy" end end)
 end)
 
 tpBtn.MouseButton1Click:Connect(function()
@@ -14851,7 +14855,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.105 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.106 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15608,6 +15612,7 @@ state.initializeCommandConsole=function()
             {command="!waypoint delete <name>",description="Delete a named waypoint"},
             {command="!waypoint goto <name>",description="Teleport to a named waypoint"},
             {command="!waypoint list",description="List saved waypoints"},
+            {command="!copycoords",description="Copy your current X, Y, Z coordinates to the clipboard"},
             {command="!waypoint save <name>",description="Save your current position"},
             {command="!waypoint show <on|off>",description="Control waypoint markers"},
             {command="!wp <name>",description="Save or update a waypoint"},
@@ -16070,6 +16075,10 @@ state.initializeCommandConsole=function()
             return
         elseif command=="showwaypoints" or command=="waypointmarkers" then
             local setter=toggleRegistry["Show Waypoint Markers"]; setter(boolArgument(rest,activeFeatures["Show Waypoint Markers"])); finish(true,"Waypoint markers updated"); return
+        elseif command=="copycoords" then
+            local ok,message=state.copyCurrentCoordinates()
+            finish(ok,message)
+            return
         elseif command=="walkspeed" then
             local value=tonumber(rest); if value then state.walkspeedValue=math.clamp(value,0,500); wsBox.Text=tostring(state.walkspeedValue); wsSetLocked(true); finish(true,"WalkSpeed locked at "..state.walkspeedValue) else finish(false,"Use: !ws <num> (0–500)") end; return
         elseif command=="jumpheight" then
@@ -16772,7 +16781,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.105] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.106] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.105] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.106] Loaded, but this executor does not expose queue_on_teleport")
 end
