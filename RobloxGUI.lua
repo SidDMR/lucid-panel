@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.110
+--// Lucid Panel v6.0.111
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -752,7 +752,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.110",
+    Text                   = "LUCID PANEL  •  v6.0.111",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -806,10 +806,11 @@ local closeBtn = create("TextButton", {
     Parent                 = titleBar,
 })
 create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = closeBtn })
-closeBtn.MouseButton1Click:Connect(function()
+state.unloadLucid=function()
     state.detachedWindowLayout.close()
     screenGui:Destroy()
-end)
+end
+closeBtn.MouseButton1Click:Connect(state.unloadLucid)
 
 -- ============================================================
 -- CONTENT CONTAINER (ScrollingFrame for more sections)
@@ -14908,7 +14909,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.110 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.111 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15666,6 +15667,7 @@ state.initializeCommandConsole=function()
             {command="!waypoint goto <name>",description="Teleport to a named waypoint"},
             {command="!waypoint list",description="List saved waypoints"},
             {command="!copycoords",description="Copy your current X, Y, Z coordinates to the clipboard"},
+            {command="!lucid off",description="Unload Lucid and run its cleanup"},
             {command="!steal <name>",description="Copy and apply another player’s movement states"},
             {command="!go <X, Y, Z>",description="Teleport to coordinates pasted from copycoords"},
             {command="!waypoint save <name>",description="Save your current position"},
@@ -16133,6 +16135,10 @@ state.initializeCommandConsole=function()
         elseif command=="go" then
             local ok,message=state.goToCoordinates(rest)
             finish(ok,message)
+            return
+        elseif command=="lucid" then
+            if normalize(rest)~="off" then finish(false,"Use !lucid off"); return end
+            state.unloadLucid()
             return
         elseif command=="steal" then
             if rest=="" then finish(false,"Use steal <name>"); return end
@@ -16845,7 +16851,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.110] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.111] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.110] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.111] Loaded, but this executor does not expose queue_on_teleport")
 end
