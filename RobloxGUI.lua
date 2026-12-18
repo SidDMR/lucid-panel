@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.108
+--// Lucid Panel v6.0.109
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -752,7 +752,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.108",
+    Text                   = "LUCID PANEL  •  v6.0.109",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -13883,21 +13883,26 @@ do
             createToggle("Level 1 Stairs",nextOrder(),false,function(on)
                 removeStairs()
                 if not on then return end
-                local bottom=(Vector3.new(-46.67,78.81,-242.26)+Vector3.new(-46.47,78.81,-233.05))/2
-                local top=(Vector3.new(-28.94,95.21,-242.38)+Vector3.new(-28.66,95.21,-232.98))/2
-                local direction=Vector3.new(top.X-bottom.X,0,top.Z-bottom.Z).Unit
+                local bottomRight=Vector3.new(-46.67,78.81,-242.26)
+                local bottomLeft=Vector3.new(-46.47,78.81,-233.05)
+                local topRight=Vector3.new(-29.74,95.21,-242.96)
+                local topLeft=Vector3.new(-28.66,95.21,-232.98)
                 -- Copied coordinates are avatar-root positions. Match the bottom tread to the Level 1 platform surface.
-                local surfaceOffset=bottom.Y-(75.6+0.5)
+                local surfaceOffset=bottomRight.Y-(75.6+0.5)
                 local thickness=0.6
-                local intervals=math.ceil((top.Y-bottom.Y)/1.1)
+                local intervals=math.ceil((topRight.Y-bottomRight.Y)/1.1)
                 stairs=Instance.new("Model")
                 stairs.Name="LucidLevel1Stairs"
                 for index=0,intervals do
-                    local position=bottom:Lerp(top,index/intervals)-Vector3.new(0,surfaceOffset+thickness/2,0)
+                    local fraction=index/intervals
+                    local right=bottomRight:Lerp(topRight,fraction)
+                    local left=bottomLeft:Lerp(topLeft,fraction)
+                    local span=right-left
+                    local position=(right+left)/2-Vector3.new(0,surfaceOffset+thickness/2,0)
                     local step=Instance.new("Part")
                     step.Name="Step "..(index+1)
-                    step.Size=Vector3.new(3,thickness,3)
-                    step.CFrame=CFrame.lookAt(position,position+direction)
+                    step.Size=Vector3.new(span.Magnitude,thickness,3)
+                    step.CFrame=CFrame.fromMatrix(position,span.Unit,Vector3.yAxis)
                     step.Anchored=true
                     step.CanCollide=true
                     step.CanTouch=false
@@ -14901,7 +14906,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.108 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.109 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16832,7 +16837,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.108] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.109] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.108] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.109] Loaded, but this executor does not expose queue_on_teleport")
 end
