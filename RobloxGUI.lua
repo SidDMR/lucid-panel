@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.107
+--// Lucid Panel v6.0.108
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -752,7 +752,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.107",
+    Text                   = "LUCID PANEL  •  v6.0.108",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -13875,6 +13875,42 @@ do
         end)
         addCleanup(removeLevel1Platform)
 
+        do
+            local stairs
+            local function removeStairs()
+                if stairs then stairs:Destroy(); stairs=nil end
+            end
+            createToggle("Level 1 Stairs",nextOrder(),false,function(on)
+                removeStairs()
+                if not on then return end
+                local bottom=(Vector3.new(-46.67,78.81,-242.26)+Vector3.new(-46.47,78.81,-233.05))/2
+                local top=(Vector3.new(-28.94,95.21,-242.38)+Vector3.new(-28.66,95.21,-232.98))/2
+                local direction=Vector3.new(top.X-bottom.X,0,top.Z-bottom.Z).Unit
+                -- Copied coordinates are avatar-root positions. Match the bottom tread to the Level 1 platform surface.
+                local surfaceOffset=bottom.Y-(75.6+0.5)
+                local thickness=0.6
+                local intervals=math.ceil((top.Y-bottom.Y)/1.1)
+                stairs=Instance.new("Model")
+                stairs.Name="LucidLevel1Stairs"
+                for index=0,intervals do
+                    local position=bottom:Lerp(top,index/intervals)-Vector3.new(0,surfaceOffset+thickness/2,0)
+                    local step=Instance.new("Part")
+                    step.Name="Step "..(index+1)
+                    step.Size=Vector3.new(3,thickness,3)
+                    step.CFrame=CFrame.lookAt(position,position+direction)
+                    step.Anchored=true
+                    step.CanCollide=true
+                    step.CanTouch=false
+                    step.Material=Enum.Material.Concrete
+                    step.Color=Color3.fromRGB(135,139,132)
+                    step.Transparency=0.5
+                    step.Parent=stairs
+                end
+                stairs.Parent=workspace
+            end)
+            addCleanup(removeStairs)
+        end
+
         local doorDetectorCache={}
         local doorRetryAt={}
         local function clickTowerOpen(targetX,targetY,label,silent)
@@ -14865,7 +14901,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.107 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.108 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16796,7 +16832,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.107] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.108] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.107] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.108] Loaded, but this executor does not expose queue_on_teleport")
 end
