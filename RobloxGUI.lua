@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.111
+--// Lucid Panel v6.0.112
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -752,7 +752,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.111",
+    Text                   = "LUCID PANEL  •  v6.0.112",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -1055,10 +1055,12 @@ createCategory("Misc", 9, false)
 if game.PlaceId==136070094363960 then createCategory("Scary Worm Tower 3", 10, false) end
 createCategory("Diagnostics", 11, false)
 createCategory("Interface", 12, false)
+createCategory("Player ESP", 13, false)
+createCategory("Hitbox Extender", 14, false)
 
 state.mainNavigation={active="Home",groups={
     Home={Home=true,Favorites=true},
-    Player={Player=true,Camera=true},
+    Player={Player=true,Camera=true,["Player ESP"]=true,["Hitbox Extender"]=true},
     World={["Teleport & Coordinates"]=true,Waypoints=true,Lighting=true,Servers=true},
     Tools={Automation=true,Emotes=true,Misc=true,["Scary Worm Tower 3"]=true},
     Settings={Interface=true,Diagnostics=true},
@@ -4622,8 +4624,7 @@ do
 end
 
 local function initializePlayerESP()
-    useCategory("Player")
-    sectionLabel("Player ESP", nextOrder())
+    useCategory("Player ESP")
 
     local function highlightColor(hex,fallback)
         local clean=tostring(hex or ""):gsub("#","")
@@ -6148,8 +6149,7 @@ local function actionButton(textValue, callback, color)
     return button
 end
 
--- Fly uses camera-relative movement without inserting permanent character parts.
-useCategory("Player")
+useCategory("Hitbox Extender")
 do
     local hitboxHeading=sectionLabel("Player Limb Extender",nextOrder())
     state.openHitboxOptions=function()
@@ -6157,7 +6157,7 @@ do
         minimized=false; content.Visible=true; mainResizeHandle.Visible=true
         mainFrame.Size=mainExpandedSize; minimizeBtn.Text="-"
         searchBox.Text=""; state.mainNavigation.select("Player")
-        local meta=categoryMeta.Player
+        local meta=categoryMeta["Hitbox Extender"]
         meta.setOpen(true)
         local scroll=content
         if meta.body.Parent~=meta.wrapper then
@@ -6517,6 +6517,8 @@ do
     state.refreshHitboxUi()
     addCleanup(function() state.refreshHitboxUi=nil; state.openHitboxOptions=nil end)
 end
+-- Fly uses camera-relative movement without inserting permanent character parts.
+useCategory("Player")
 sectionLabel("Movement+", nextOrder())
 local flySpeedRow = rowFrame(nextOrder())
 create("TextLabel", { Size = UDim2.new(1, -78, 1, 0), BackgroundTransparency = 1,
@@ -14909,7 +14911,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.111 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.112 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16851,7 +16853,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.111] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.112] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.111] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.112] Loaded, but this executor does not expose queue_on_teleport")
 end
