@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.112
+--// Lucid Panel v6.0.113
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -62,10 +62,10 @@ local create
 local track
 local state
 
-local function registerDetachableWindow(window, isPinned, isDetached, setPinned, setDetached)
+local function registerDetachableWindow(window, isPinned, isDetached, setPinned, setDetached, isMinimized, setMinimized)
     local entry={window=window, defaultSize=window.Size, expandedHeight=window.Size.Y.Offset,
         isPinned=isPinned, isDetached=isDetached,
-        setPinned=setPinned,setDetached=setDetached}
+        setPinned=setPinned,setDetached=setDetached,isMinimized=isMinimized,setMinimized=setMinimized}
     state.detachedWindowLayout.restore(entry)
     table.insert(detachableWindows,entry)
     local function fit()
@@ -82,6 +82,7 @@ local function registerDetachableWindow(window, isPinned, isDetached, setPinned,
         state.detachedWindowLayout.scheduleSave()
     end))
     track(window.Parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
+    return entry
 end
 
 local function makeResizableWindow(window, minimumWidth, minimumHeight)
@@ -752,7 +753,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.112",
+    Text                   = "LUCID PANEL  •  v6.0.113",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -11528,7 +11529,8 @@ local function saveNamedProfile(button,profileOverride,silent,highlightsOnly)
         payload.windows[window.Name]={xScale=window.Position.X.Scale,xOffset=window.Position.X.Offset,
             yScale=window.Position.Y.Scale,yOffset=window.Position.Y.Offset,
             width=window.Size.X.Offset,height=window.Size.Y.Offset>36 and window.Size.Y.Offset or detachable.expandedHeight,
-            pinned=detachable.isPinned(),detached=detachable.isDetached()}
+            pinned=detachable.isPinned(),detached=detachable.isDetached(),
+            minimized=detachable.isMinimized and detachable.isMinimized()}
     end
     payload.categories={}
     for name,meta in pairs(categoryMeta) do
@@ -11705,6 +11707,7 @@ loadNamedProfile = function(button, preferRememberedLayout)
             end
             if detachable.setPinned then detachable.setPinned(saved.pinned==true) end
             if detachable.setDetached then detachable.setDetached(saved.detached==true) end
+            if detachable.setMinimized and type(saved.minimized)=="boolean" then detachable.setMinimized(saved.minimized) end
         end
     end
     table.clear(waypoints)
@@ -14911,7 +14914,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.112 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.113 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15071,11 +15074,15 @@ local function initializeChatLog()
         TextXAlignment=Enum.TextXAlignment.Left,Parent=title})
     local function button(parent,text,width,x,y)
         local b=create("TextButton",{Size=UDim2.fromOffset(width,24),Position=UDim2.fromOffset(x,y),
-            BackgroundColor3=Color3.fromRGB(55,47,73),BorderSizePixel=0,Text=text,TextSize=10,
+            BackgroundColor3=Color3.fromRGB(54,46,76),BorderSizePixel=0,Text=text,TextSize=10,
             TextColor3=Color3.fromRGB(230,225,240),Font=Enum.Font.Gotham,Parent=parent})
+        b:SetAttribute("LucidThemeBackgroundRole","surface2")
+        if state.themeNewInstance then state.themeNewInstance(b) end
         create("UICorner",{CornerRadius=UDim.new(0,5),Parent=b}); return b
     end
     local close=button(title,"X",28,0,5); close.Position=UDim2.new(1,-33,0,5)
+    close:SetAttribute("LucidKeepColors",true)
+    close.BackgroundColor3=Color3.fromRGB(105,65,75)
     local mini=button(title,"-",28,0,5); mini.Position=UDim2.new(1,-65,0,5)
     local pin=button(title,"Pin",42,0,5); pin.Position=UDim2.new(1,-111,0,5)
     local body=create("Frame",{Position=UDim2.fromOffset(10,40),Size=UDim2.new(1,-20,1,-50),BackgroundTransparency=1,Parent=window})
@@ -15100,15 +15107,26 @@ local function initializeChatLog()
         Text="Max 500 retained. Save TXT exports the search results to LucidPanel/ChatLogs/.",TextSize=9,
         TextColor3=Color3.fromRGB(160,150,180),Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,Parent=body})
     local resize=makeResizableWindow(window,420,360)
-    local expandedSize=window.Size
-    local function setPinned(value) pinned=value==true; pin.Text=pinned and "Pinned" or "Pin" end
+    local layoutEntry
+    pin:SetAttribute("LucidKeepColors",true)
+    local function setPinned(value)
+        pinned=value==true
+        pin.Text=pinned and "ON" or "Pin"
+        pin.BackgroundColor3=pinned and Color3.fromRGB(150,115,45) or Color3.fromRGB(65,58,85)
+    end
+    setPinned(false)
     local function setOpen(value)
         opened=value==true; window.Visible=opened and not state.photoModeEnabled
-        if opened then
-            if minimized then window.Size=expandedSize else expandedSize=window.Size end
-            minimized=false; body.Visible=true; resize.Visible=true; mini.Text="-"
-            requestRefresh(true,true)
-        end
+        if opened and not minimized then requestRefresh(true,true) end
+    end
+    local function setMinimized(value)
+        if minimized==value then return end
+        if value then layoutEntry.expandedHeight=window.Size.Y.Offset end
+        minimized=value
+        body.Visible=not value; resize.Visible=not value
+        window.Size=UDim2.fromOffset(window.Size.X.Offset,value and 34 or layoutEntry.expandedHeight)
+        mini.Text=value and "+" or "-"
+        if not value then requestRefresh(true,false) end
     end
     requestRefresh=function(rebuild,follow)
         dirtyFilter=dirtyFilter or rebuild==true
@@ -15215,12 +15233,7 @@ local function initializeChatLog()
     track(window:GetPropertyChangedSignal("Visible"):Connect(function() if window.Visible then requestRefresh(true,false) end end))
     pin.MouseButton1Click:Connect(function() setPinned(not pinned) end)
     close.MouseButton1Click:Connect(function() setOpen(false) end)
-    mini.MouseButton1Click:Connect(function()
-        if not minimized then expandedSize=window.Size end
-        minimized=not minimized; body.Visible=not minimized; resize.Visible=not minimized
-        window.Size=minimized and UDim2.new(0,expandedSize.X.Offset,0,34) or expandedSize
-        mini.Text=minimized and "+" or "-"; if not minimized then requestRefresh(true,false) end
-    end)
+    mini.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
     -- Title-only dragging leaves the search, selection and scroll inputs alone.
     local drag,startPointer,startPosition
     title.InputBegan:Connect(function(input)
@@ -15257,7 +15270,8 @@ local function initializeChatLog()
         captureAvailable=ok
         if ok then track(connection) end
     end
-    registerDetachableWindow(window,function() return pinned end,function() return opened end,setPinned,setOpen)
+    layoutEntry=registerDetachableWindow(window,function() return pinned end,function() return opened end,setPinned,setOpen,
+        function() return minimized end,setMinimized)
     state.chatLogApi={open=function() setOpen(true) end,close=function() setOpen(false) end,save=exportTextFile}
     sectionLabel("Chat Log",nextOrder())
     actionButton("Open Chat Log",function() setOpen(true) end)
@@ -16853,7 +16867,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.112] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.113] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.112] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.113] Loaded, but this executor does not expose queue_on_teleport")
 end
