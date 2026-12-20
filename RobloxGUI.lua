@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.113
+--// Lucid Panel v6.0.114
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -753,7 +753,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.113",
+    Text                   = "LUCID PANEL  •  v6.0.114",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -1001,7 +1001,10 @@ local function createCategory(name, order, openByDefault)
         refresh()
     end
     detachButton.MouseButton1Click:Connect(function() setDetached(not detached) end)
-    attachButton.MouseButton1Click:Connect(function() setDetached(false) end)
+    attachButton.MouseButton1Click:Connect(function()
+        open=false
+        setDetached(false)
+    end)
     local function setPinned(value)
         pinned=value==true
         pinButton.Text=pinned and "ON" or "Pin"
@@ -1009,16 +1012,19 @@ local function createCategory(name, order, openByDefault)
     end
     pinButton.MouseButton1Click:Connect(function() setPinned(not pinned) end)
     local dockExpanded=true
-    local expandedSize=dock.Size
-    collapseDockButton.MouseButton1Click:Connect(function()
-        if dockExpanded then expandedSize=dock.Size end
-        dockExpanded=not dockExpanded
+    local layoutEntry
+    local function setMinimized(value)
+        if value==not dockExpanded then return end
+        if value then layoutEntry.expandedHeight=dock.Size.Y.Offset end
+        dockExpanded=not value
         dockContent.Visible=dockExpanded
         dockResize.Visible=dockExpanded
-        dock.Size=dockExpanded and expandedSize or UDim2.new(0,expandedSize.X.Offset,0,34)
+        dock.Size=UDim2.fromOffset(dock.Size.X.Offset,dockExpanded and layoutEntry.expandedHeight or 34)
         collapseDockButton.Text=dockExpanded and "-" or "+"
-    end)
-    registerDetachableWindow(dock,function() return pinned end,function() return detached end,setPinned,setDetached)
+    end
+    collapseDockButton.MouseButton1Click:Connect(function() setMinimized(dockExpanded) end)
+    layoutEntry=registerDetachableWindow(dock,function() return pinned end,function() return detached end,setPinned,setDetached,
+        function() return not dockExpanded end,setMinimized)
     addCleanup(function() if dock.Parent then setDetached(false) end end)
     refresh()
     categories[name] = body
@@ -1028,9 +1034,8 @@ local function createCategory(name, order, openByDefault)
         header = header,
         dock = dock,
         revealDock = function()
-            if not dockExpanded then dock.Size=expandedSize end
-            dockExpanded=true; dockContent.Visible=true; dockResize.Visible=true
-            collapseDockButton.Text="-"; dock.Visible=true
+            setMinimized(false)
+            dock.Visible=true
         end,
         setDetached = setDetached,
         setPinned = setPinned,
@@ -14914,7 +14919,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.113 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.114 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -15985,8 +15990,9 @@ state.initializeCommandConsole=function()
             local target,meta,mode=resolveTabTarget(rest)
             if not target then finish(false,"Unknown tab. Try close emotes.d or close emotes.exe"); return end
             if meta then
-                if meta.body.Parent~=meta.wrapper then meta.setDetached(false) end
-                if mode~="detached" then meta.setOpen(false) end
+                local detached=meta.body.Parent~=meta.wrapper
+                if detached or mode~="detached" then meta.setOpen(false) end
+                if detached then meta.setDetached(false) end
             elseif state.mainNavigation.active==target then
                 mainFrame.Visible=false
             end
@@ -16867,7 +16873,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.113] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.114] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.113] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.114] Loaded, but this executor does not expose queue_on_teleport")
 end
