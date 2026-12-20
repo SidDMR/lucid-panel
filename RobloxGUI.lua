@@ -1,5 +1,5 @@
 --// Roblox GUI — Lucid Panel v6
---// Lucid Panel v6.0.114
+--// Lucid Panel v6.0.115
 --// Features: Opacity, Hip Height, WalkSpeed Lock, JumpHeight Lock,
 --//           Coordinates (view/edit/copy), Noclip, Anti-AFK, AutoClick, Air Walk
 --// Execute with any Roblox script executor
@@ -753,7 +753,7 @@ state.mainTitle=create("TextLabel", {
     Size                   = UDim2.new(1, -110, 1, 0),
     Position               = UDim2.new(0, 10, 0, 0),
     BackgroundTransparency = 1,
-    Text                   = "LUCID PANEL  •  v6.0.114",
+    Text                   = "LUCID PANEL  •  v6.0.115",
     TextColor3             = Color3.fromRGB(200, 180, 255),
     TextSize               = 12,
     Font                   = Enum.Font.GothamBold,
@@ -1795,15 +1795,19 @@ local registerFavorite = (function()
     attachButton.MouseButton1Click:Connect(function() setDetached(false) end)
     addCleanup(function() setDetached(false) end)
     local dockExpanded=true
-    local expandedSize=dock.Size
-    dockCollapse.MouseButton1Click:Connect(function()
-        if dockExpanded then expandedSize=dock.Size end
-        dockExpanded=not dockExpanded; dockContent.Visible=dockExpanded
+    local layout
+    local function setMinimized(value)
+        if dockExpanded==not value then return end
+        if value then layout.expandedHeight=dock.Size.Y.Offset end
+        dockExpanded=not value
+        dockContent.Visible=dockExpanded
         dockResize.Visible=dockExpanded
-        dock.Size=dockExpanded and expandedSize or UDim2.fromOffset(expandedSize.X.Offset,34)
-        dockCollapse.Text=dockExpanded and "-" or "+"
-    end)
-    registerDetachableWindow(dock,function() return pinned end,function() return detached end,setPinned,setDetached)
+        dock.Size=UDim2.fromOffset(dock.Size.X.Offset,value and 34 or layout.expandedHeight)
+        dockCollapse.Text=value and "+" or "-"
+    end
+    dockCollapse.MouseButton1Click:Connect(function() setMinimized(dockExpanded) end)
+    layout=registerDetachableWindow(dock,function() return pinned end,function() return detached end,setPinned,setDetached,
+        function() return not dockExpanded end,setMinimized)
 
     return function(label, trigger, source)
         local starred=false
@@ -4617,15 +4621,19 @@ do
     end
     gotoPinButton.MouseButton1Click:Connect(function() setGotoPinned(not gotoPin) end)
     local gotoDockExpanded=true
-    local gotoExpandedSize=gotoDock.Size
-    gotoCollapseButton.MouseButton1Click:Connect(function()
-        if gotoDockExpanded then gotoExpandedSize=gotoDock.Size end
-        gotoDockExpanded=not gotoDockExpanded; gotoDockContent.Visible=gotoDockExpanded
+    local gotoLayout
+    local function setGotoMinimized(value)
+        if gotoDockExpanded==not value then return end
+        if value then gotoLayout.expandedHeight=gotoDock.Size.Y.Offset end
+        gotoDockExpanded=not value
+        gotoDockContent.Visible=gotoDockExpanded
         gotoResize.Visible=gotoDockExpanded
-        gotoDock.Size=gotoDockExpanded and gotoExpandedSize or UDim2.fromOffset(gotoExpandedSize.X.Offset,34)
-        gotoCollapseButton.Text=gotoDockExpanded and "-" or "+"
-    end)
-    registerDetachableWindow(gotoDock,function() return gotoPin end,function() return gotoDetached end,setGotoPinned,setGotoDetached)
+        gotoDock.Size=UDim2.fromOffset(gotoDock.Size.X.Offset,value and 34 or gotoLayout.expandedHeight)
+        gotoCollapseButton.Text=value and "+" or "-"
+    end
+    gotoCollapseButton.MouseButton1Click:Connect(function() setGotoMinimized(gotoDockExpanded) end)
+    gotoLayout=registerDetachableWindow(gotoDock,function() return gotoPin end,function() return gotoDetached end,setGotoPinned,setGotoDetached,
+        function() return not gotoDockExpanded end,setGotoMinimized)
     addCleanup(function() setGotoDetached(false) end)
 end
 
@@ -5007,7 +5015,15 @@ local function initializePlayerESP()
         local body=create("ScrollingFrame",{Size=UDim2.new(1,-16,1,-44),Position=UDim2.new(0,8,0,38),
             BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,AutomaticCanvasSize=Enum.AutomaticSize.Y,
             CanvasSize=UDim2.new(),Parent=window})
-        local expandedSize=window.Size
+        local layout
+        local function setMinimized(value)
+            if minimized==value then return end
+            if value then layout.expandedHeight=window.Size.Y.Offset end
+            minimized=value
+            body.Visible=not value
+            window.Size=UDim2.fromOffset(window.Size.X.Offset,value and 34 or layout.expandedHeight)
+            minimize.Text=value and "+" or "-"
+        end
         local function setPinned(value)
             pinned=value==true
             pin.Text=pinned and "ON" or "Pin"
@@ -5021,20 +5037,14 @@ local function initializePlayerESP()
             refreshList()
         end
         api.openList=function()
-            if minimized then
-                minimized=false; window.Size=expandedSize; body.Visible=true; minimize.Text="-"
-            end
+            setMinimized(false)
             setDetached(true)
         end
         pin.MouseButton1Click:Connect(function() setPinned(not pinned) end)
-        minimize.MouseButton1Click:Connect(function()
-            if not minimized then expandedSize=window.Size end
-            minimized=not minimized; body.Visible=not minimized
-            window.Size=minimized and UDim2.new(0,expandedSize.X.Offset,0,34) or expandedSize
-            minimize.Text=minimized and "+" or "-"
-        end)
+        minimize.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
         close.MouseButton1Click:Connect(function() setDetached(false) end)
-        registerDetachableWindow(window,function() return pinned end,function() return detached end,setPinned,setDetached)
+        layout=registerDetachableWindow(window,function() return pinned end,function() return detached end,setPinned,setDetached,
+            function() return minimized end,setMinimized)
         addCleanup(function() if window.Parent then setDetached(false) end end)
     end
     local yellowHighlights={}
@@ -6815,8 +6825,19 @@ local function setSpectateFullScreen(on)
         end
     end
 end
-local spectateExpandedSize=spectateWindow.Size
+local spectateLayout
 local spectateExpanded=true
+local spectateResize
+local function setSpectateMinimized(value)
+    if spectateExpanded==not value then return end
+    releaseSpectateMouse()
+    if value then spectateLayout.expandedHeight=spectateWindow.Size.Y.Offset end
+    spectateExpanded=not value
+    spectateControls.Visible=spectateExpanded; spectateViewport.Visible=spectateExpanded
+    spectateResize.Visible=spectateExpanded
+    spectateWindow.Size=UDim2.fromOffset(spectateWindow.Size.X.Offset,value and 32 or spectateLayout.expandedHeight)
+    spectateMinButton.Text=value and "+" or "-"
+end
 local function stopSpectatePreview()
     spectatingPlayer=nil; spectateWindow.Visible=false; spectateTitle.Text="Spectate Preview"
     releaseSpectateMouse()
@@ -6831,10 +6852,7 @@ local function startSpectatePreview(target)
     if not target then return false end
     releaseSpectateMouse()
     spectatingPlayer=target; spectateWindow.Visible=true
-    if not spectateExpanded then
-        spectateExpanded=true; spectateWindow.Size=spectateExpandedSize; spectateMinButton.Text="-"
-    end
-    spectateControls.Visible=true; spectateViewport.Visible=true
+    spectateControls.Visible=spectateExpanded; spectateViewport.Visible=spectateExpanded
     spectateTitle.Text="Watching "..target.Name
     rebuildSpectateClone(target.Character)
     spectateBackgroundCenter=nil
@@ -6844,13 +6862,7 @@ local function startSpectatePreview(target)
     spectateYaw=0; spectatePitch=0.25; spectateDistance=9
     return true
 end
-spectateMinButton.MouseButton1Click:Connect(function()
-    releaseSpectateMouse()
-    spectateExpanded=not spectateExpanded
-    spectateControls.Visible=spectateExpanded; spectateViewport.Visible=spectateExpanded
-    if spectateExpanded then spectateWindow.Size=spectateExpandedSize; spectateMinButton.Text="-"
-    else spectateExpandedSize=spectateWindow.Size; spectateWindow.Size=UDim2.fromOffset(spectateExpandedSize.X.Offset,32); spectateMinButton.Text="+" end
-end)
+spectateMinButton.MouseButton1Click:Connect(function() setSpectateMinimized(spectateExpanded) end)
 spectateFollowButton.MouseButton1Click:Connect(function() setSpectateFollow(not spectateFollow) end)
 local function setSpectatePinned(value)
     spectatePin=value==true; spectatePinButton.Text=spectatePin and "ON" or "Pin"
@@ -6865,9 +6877,10 @@ spectateFullButton.MouseButton1Click:Connect(function()
     setSpectateFullScreen(not spectateFullScreen)
 end)
 spectateCloseButton.MouseButton1Click:Connect(stopSpectatePreview)
-makeResizableWindow(spectateWindow,210,170)
-registerDetachableWindow(spectateWindow,function() return spectatePin end,function() return spectatingPlayer~=nil end,
-    setSpectatePinned,function(value) if value and spectatingPlayer then spectateWindow.Visible=true elseif not value then stopSpectatePreview() end end)
+spectateResize=makeResizableWindow(spectateWindow,210,170)
+spectateLayout=registerDetachableWindow(spectateWindow,function() return spectatePin end,function() return spectatingPlayer~=nil end,
+    setSpectatePinned,function(value) if value and spectatingPlayer then spectateWindow.Visible=true elseif not value then stopSpectatePreview() end end,
+    function() return not spectateExpanded end,setSpectateMinimized)
 local function pointerOverSpectatePreview()
     local mouse=UserInputService:GetMouseLocation()
     local pos=spectateViewport.AbsolutePosition
@@ -11704,6 +11717,7 @@ loadNamedProfile = function(button, preferRememberedLayout)
         local meta=categoryMeta[name]
         if meta and meta.setOpen and type(isOpen)=="boolean" then meta.setOpen(isOpen) end
     end
+    if state.prepareSavedInspector then state.prepareSavedInspector(payload.windows) end
     for _,detachable in ipairs(detachableWindows or {}) do
         local saved=(payload.windows or {})[detachable.window.Name]
         if type(saved)=="table" then
@@ -13801,19 +13815,28 @@ do
         end
         search:GetPropertyChangedSignal("Text"):Connect(refreshInspector)
         pin.MouseButton1Click:Connect(function() inspectorPinned=not inspectorPinned; pin.Text=inspectorPinned and "ON" or "Pin" end)
-        minimize.MouseButton1Click:Connect(function()
-            inspectorMinimized=not inspectorMinimized; content.Visible=not inspectorMinimized
-            window.Size=inspectorMinimized and UDim2.new(0,500,0,36) or UDim2.new(0,500,0,470)
-        end)
+        local layout
+        local function setMinimized(value)
+            if inspectorMinimized==value then return end
+            if value then layout.expandedHeight=window.Size.Y.Offset end
+            inspectorMinimized=value
+            content.Visible=not value
+            window.Size=UDim2.fromOffset(window.Size.X.Offset,value and 36 or layout.expandedHeight)
+            minimize.Text=value and "+" or "-"
+        end
+        minimize.MouseButton1Click:Connect(function() setMinimized(not inspectorMinimized) end)
         close.MouseButton1Click:Connect(function()
             inspectorOpen=false; window.Visible=false; marker.Adornee=nil; stopInspectorWatch()
         end)
-        registerDetachableWindow(window,function() return inspectorPinned end,function() return inspectorOpen end,
+        layout=registerDetachableWindow(window,function() return inspectorPinned end,function() return inspectorOpen end,
             function(value) inspectorPinned=value==true; pin.Text=inspectorPinned and "ON" or "Pin" end,
             function(value)
                 inspectorOpen=value==true; window.Visible=inspectorOpen
                 if inspectorOpen then startInspectorWatch() else marker.Adornee=nil; stopInspectorWatch() end
-            end)
+            end,function() return inspectorMinimized end,setMinimized)
+    end
+    state.prepareSavedInspector=function(windows)
+        if type(windows)=="table" and type(windows.LucidKillPartInspector)=="table" then buildInspectorWindow() end
     end
     actionButton("Open Kill Part Inspector",function(button)
         buildInspectorWindow(); inspectorOpen=true; inspectorWindow.Visible=true; startInspectorWatch()
@@ -14066,19 +14089,17 @@ do
             CanvasSize=UDim2.new(),Parent=doorWindow})
         local doorResizeHandle=makeResizableWindow(doorWindow,240,170)
         local doorMinimized=false
-        local doorExpandedSize=doorWindow.Size
-        doorMinButton.MouseButton1Click:Connect(function()
-            doorMinimized=not doorMinimized
-            if doorMinimized then
-                doorExpandedSize=doorWindow.Size
-                doorWindow.Size=UDim2.fromOffset(doorExpandedSize.X.Offset,34)
-            else
-                doorWindow.Size=doorExpandedSize
-            end
-            doorWindowContent.Visible=not doorMinimized
-            doorResizeHandle.Visible=not doorMinimized
-            doorMinButton.Text=doorMinimized and "+" or "-"
-        end)
+        local doorLayout
+        local function setDoorMinimized(value)
+            if doorMinimized==value then return end
+            if value then doorLayout.expandedHeight=doorWindow.Size.Y.Offset end
+            doorMinimized=value
+            doorWindow.Size=UDim2.fromOffset(doorWindow.Size.X.Offset,value and 34 or doorLayout.expandedHeight)
+            doorWindowContent.Visible=not value
+            doorResizeHandle.Visible=not value
+            doorMinButton.Text=value and "+" or "-"
+        end
+        doorMinButton.MouseButton1Click:Connect(function() setDoorMinimized(not doorMinimized) end)
         local doorDetached=false
         local doorPinned=false
         local function setDoorDetached(value)
@@ -14096,8 +14117,9 @@ do
         detachDoorButton.MouseButton1Click:Connect(function() setDoorDetached(not doorDetached) end)
         doorAttachButton.MouseButton1Click:Connect(function() setDoorDetached(false) end)
         doorPinButton.MouseButton1Click:Connect(function() setDoorPinned(not doorPinned) end)
-        registerDetachableWindow(doorWindow,function() return doorPinned end,
-            function() return doorDetached end,setDoorPinned,setDoorDetached)
+        doorLayout=registerDetachableWindow(doorWindow,function() return doorPinned end,
+            function() return doorDetached end,setDoorPinned,setDoorDetached,
+            function() return doorMinimized end,setDoorMinimized)
         addCleanup(function() if doorWindow.Parent then setDoorDetached(false) end end)
     end)
 
@@ -14493,7 +14515,7 @@ do
         end
         state.toggleServerBrowser=function() setBrowserOpen(not browser.Visible) end
         closeBrowser.MouseButton1Click:Connect(function() setBrowserOpen(false) end)
-        registerDetachableWindow(browser,function() return false end,function() return browser.Visible end,
+        registerDetachableWindow(browser,function() return false end,function() return state.serverBrowserVisible==true end,
             function() end,setBrowserOpen)
         addCleanup(function()
             searchGeneration+=1
@@ -14919,7 +14941,7 @@ actionButton("Unload Dex++",function(button)
 end,Color3.fromRGB(105,48,62))
 sectionLabel("Live Character Report", nextOrder())
 create("TextLabel",{Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,
-    Text="Lucid Panel v6.0.114 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
+    Text="Lucid Panel v6.0.115 | Modular UI",TextColor3=Color3.fromRGB(170,155,220),
     TextSize=10,Font=Enum.Font.GothamSemibold,LayoutOrder=nextOrder(),Parent=currentSection})
 local diagnosticsLabel = create("TextLabel", { Size=UDim2.new(1,0,0,108), BackgroundColor3=Color3.fromRGB(35,33,48),
     BorderSizePixel=0, Text="Waiting for character...", TextColor3=Color3.fromRGB(205,205,220), TextSize=11,
@@ -16873,7 +16895,7 @@ if type(state.queueTeleport) == "function" then
 end
 
 if state.teleportQueueReady then
-    print("[Lucid Panel v6.0.114] Loaded - teleport auto-execute queued | Right-Alt to toggle")
+    print("[Lucid Panel v6.0.115] Loaded - teleport auto-execute queued | Right-Alt to toggle")
 else
-    warn("[Lucid Panel v6.0.114] Loaded, but this executor does not expose queue_on_teleport")
+    warn("[Lucid Panel v6.0.115] Loaded, but this executor does not expose queue_on_teleport")
 end
